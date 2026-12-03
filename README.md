@@ -39,5 +39,6 @@ Add these environment variables under **Project Settings -> Environment Variable
 - `GEMINI_API_KEY` — *(optional)* for live Gemini 2.5 Flash AI responses
 - `SUPABASE_URL` & `SUPABASE_SERVICE_ROLE_KEY` — *(optional)* for Supabase Postgres persistence (after running [supabase/schema.sql](supabase/schema.sql))
 - `GOOGLE_CLIENT_ID` & `GOOGLE_CLIENT_SECRET` — *(optional)* enables official Google/Gmail OAuth 2.0 (`/api/auth/google/callback` on your Vercel domain)
-- `SMTP_USER` & `SMTP_PASS` (e.g. Gmail App Password) or `RESEND_API_KEY` — *(optional)* sends real 6-digit one-time verification OTP emails to users' Gmail inboxes on Sign Up
+- `SMTP_USER` & `SMTP_PASS` (e.g. Gmail App Password) or `RESEND_API_KEY` — sends private 6-digit one-time verification OTP emails to users' Gmail inboxes on Sign Up (never displayed in the UI)
+- `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, & `TWILIO_FROM_NUMBER` — *(optional)* sends private 6-digit OTP via SMS when the user enters a phone number on Sign Up
 

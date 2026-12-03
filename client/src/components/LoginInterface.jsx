@@ -10,10 +10,10 @@ import {
   Loader2,
   Lock,
   Mail,
+  Phone,
   RefreshCw,
   Sparkles,
-  User,
-  X
+  User
 } from 'lucide-react';
 import { api } from '../api';
 
@@ -53,25 +53,20 @@ function CloudShape({ className = '', children }) {
   );
 }
 
-export default function LoginInterface({ googleOAuthEnabled = false, onAuthComplete }) {
+export default function LoginInterface({ initialError = '', onAuthComplete }) {
   const [mode, setMode] = useState('login'); // 'login' | 'register'
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(initialError);
 
-  // One-Time Email / Gmail Verification OTP State
-  const [otpPending, setOtpPending] = useState(null); // { email, deliveryProvider, otpPreview? }
+  // Private One-Time Verification (OTP sent privately to Gmail or Phone; never shown on screen)
+  const [otpPending, setOtpPending] = useState(null); // { email, phone, channel }
   const [otpCode, setOtpCode] = useState('');
   const [otpMessage, setOtpMessage] = useState('');
-
-  // Gmail Account Connect Modal
-  const [showGoogleModal, setShowGoogleModal] = useState(false);
-  const [googleName, setGoogleName] = useState('');
-  const [googleEmail, setGoogleEmail] = useState('');
-  const [googleError, setGoogleError] = useState('');
 
   const handleEmailAuth = async (e) => {
     e.preventDefault();
@@ -80,20 +75,20 @@ export default function LoginInterface({ googleOAuthEnabled = false, onAuthCompl
     try {
       const res =
         mode === 'register'
-          ? await api.register({ name, email, password })
+          ? await api.register({ name, email, phone, password })
           : await api.login({ email, password });
 
       if (res.requiresVerification) {
         setOtpPending({
           email: res.email,
-          deliveryProvider: res.deliveryProvider,
-          otpPreview: res.otpPreview || ''
+          phone: phone.trim(),
+          channel: res.channel || 'email'
         });
         setOtpCode('');
         setOtpMessage(
-          res.deliveryProvider && res.deliveryProvider !== 'none'
-            ? `A 6-digit verification code was sent to ${res.email}. Check your Gmail inbox.`
-            : `Enter your one-time 6-digit verification code for ${res.email}.`
+          res.channel === 'sms'
+            ? `A private 6-digit verification code was sent to your phone (${phone.trim()}). Do not share it.`
+            : `A private 6-digit verification code was sent to your Gmail (${res.email}). Check your inbox and do not share it.`
         );
       } else {
         onAuthComplete(res);
@@ -126,16 +121,11 @@ export default function LoginInterface({ googleOAuthEnabled = false, onAuthCompl
     setError('');
     setLoading(true);
     try {
-      const res = await api.resendOtp({ email: otpPending.email });
-      setOtpPending({
-        email: res.email,
-        deliveryProvider: res.deliveryProvider,
-        otpPreview: res.otpPreview || ''
-      });
+      await api.resendOtp({ email: otpPending.email, phone: otpPending.phone });
       setOtpMessage(
-        res.deliveryProvider && res.deliveryProvider !== 'none'
-          ? `New verification code sent to ${res.email}.`
-          : `Fresh 6-digit verification code generated for ${res.email}.`
+        otpPending.channel === 'sms'
+          ? `A new private verification code was sent to ${otpPending.phone}.`
+          : `A new private verification code was sent to ${otpPending.email}.`
       );
     } catch (err) {
       setError(err.message);
@@ -144,48 +134,9 @@ export default function LoginInterface({ googleOAuthEnabled = false, onAuthCompl
     }
   };
 
-  const handleGoogleButtonClick = () => {
-    if (googleOAuthEnabled) {
-      window.location.href = '/api/auth/google/start';
-      return;
-    }
-    setGoogleError('');
-    setShowGoogleModal(true);
-  };
-
-  const handleGoogleConnectSubmit = async (e) => {
-    e.preventDefault();
-    const cleanEmail = String(googleEmail || '').trim().toLowerCase();
-    const cleanName = String(googleName || '').trim();
-    if (!cleanName || !cleanEmail.includes('@')) {
-      setGoogleError('Please enter your full name and Gmail address.');
-      return;
-    }
-    setGoogleError('');
-    setLoading(true);
-    try {
-      const res = await api.googleAuth({ name: cleanName, email: cleanEmail });
-      setShowGoogleModal(false);
-      if (res.requiresVerification) {
-        setOtpPending({
-          email: res.email,
-          deliveryProvider: res.deliveryProvider,
-          otpPreview: res.otpPreview || ''
-        });
-        setOtpCode('');
-        setOtpMessage(
-          res.deliveryProvider && res.deliveryProvider !== 'none'
-            ? `One-time verification code sent to your Gmail (${res.email}).`
-            : `Verify your Gmail (${res.email}) with this one-time 6-digit code.`
-        );
-      } else {
-        onAuthComplete(res);
-      }
-    } catch (err) {
-      setGoogleError(err.message);
-    } finally {
-      setLoading(false);
-    }
+  const handleDirectGoogleSignIn = () => {
+    // Directly connects to official Google OAuth 2.0 services via backend
+    window.location.href = '/api/auth/google/start';
   };
 
   return (
@@ -296,7 +247,7 @@ export default function LoginInterface({ googleOAuthEnabled = false, onAuthCompl
       <main className="relative z-10 flex-1 flex items-center justify-center lg:justify-end px-4 sm:px-10 lg:px-16 py-6">
         <div className="w-full max-w-md rounded-3xl bg-slate-900/78 backdrop-blur-2xl border border-white/20 shadow-[0_24px_80px_rgba(2,6,23,0.85)] p-6 sm:p-8 space-y-5">
           {otpPending ? (
-            /* One-Time Verification Screen */
+            /* Private One-Time Verification Screen (OTP never displayed on UI) */
             <form onSubmit={handleVerifyOtp} className="space-y-4 animate-rise">
               <div className="flex items-center gap-2.5">
                 <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center">
@@ -304,20 +255,13 @@ export default function LoginInterface({ googleOAuthEnabled = false, onAuthCompl
                 </div>
                 <div>
                   <h2 className="text-lg font-bold text-white">One-Time Verification</h2>
-                  <p className="text-xs text-slate-300">{otpPending.email}</p>
+                  <p className="text-xs text-slate-300">
+                    {otpPending.channel === 'sms' ? otpPending.phone : otpPending.email}
+                  </p>
                 </div>
               </div>
 
               <p className="text-xs text-slate-200 leading-relaxed">{otpMessage}</p>
-
-              {otpPending.otpPreview && (
-                <div className="rounded-xl bg-indigo-950/60 border border-indigo-400/35 px-3.5 py-2.5 text-xs text-indigo-200 flex items-center justify-between">
-                  <span>One-Time Verification Code:</span>
-                  <strong className="text-base tracking-widest text-white font-mono">
-                    {otpPending.otpPreview}
-                  </strong>
-                </div>
-              )}
 
               <div>
                 <label className="text-xs text-slate-300 block mb-1">Enter 6-Digit Verification Code</label>
@@ -363,7 +307,7 @@ export default function LoginInterface({ googleOAuthEnabled = false, onAuthCompl
                   }}
                   className="hover:text-white cursor-pointer"
                 >
-                  ← Change Email
+                  ← Back
                 </button>
                 <button
                   type="button"
@@ -410,14 +354,15 @@ export default function LoginInterface({ googleOAuthEnabled = false, onAuthCompl
                 </button>
               </div>
 
+              {/* Direct Connection to Google OAuth Services */}
               <button
                 type="button"
                 disabled={loading}
-                onClick={handleGoogleButtonClick}
+                onClick={handleDirectGoogleSignIn}
                 className="w-full flex items-center justify-center gap-3 px-5 py-3 rounded-2xl bg-white hover:bg-slate-100 disabled:opacity-60 text-slate-900 font-semibold text-sm shadow-lg transition cursor-pointer"
               >
                 <GoogleLogo className="w-5 h-5" />
-                <span>Sign in with Gmail / Google</span>
+                <span>Sign in with Google</span>
               </button>
 
               <div className="relative flex items-center">
@@ -430,20 +375,38 @@ export default function LoginInterface({ googleOAuthEnabled = false, onAuthCompl
 
               <form onSubmit={handleEmailAuth} className="space-y-3.5">
                 {mode === 'register' && (
-                  <div>
-                    <label className="text-xs text-slate-300 block mb-1">Full Name</label>
-                    <div className="relative">
-                      <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                      <input
-                        type="text"
-                        required
-                        value={name}
-                        onChange={(e) => setName(e.target.value)}
-                        placeholder="e.g., Charan Pothula"
-                        className="w-full bg-slate-950/80 border border-slate-700 rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
-                      />
+                  <>
+                    <div>
+                      <label className="text-xs text-slate-300 block mb-1">Full Name</label>
+                      <div className="relative">
+                        <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                        <input
+                          type="text"
+                          required
+                          value={name}
+                          onChange={(e) => setName(e.target.value)}
+                          placeholder="e.g., Charan Pothula"
+                          className="w-full bg-slate-950/80 border border-slate-700 rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+                        />
+                      </div>
                     </div>
-                  </div>
+
+                    <div>
+                      <label className="text-xs text-slate-300 block mb-1">
+                        Phone Number <span className="text-slate-500">(optional — for SMS OTP instead of Gmail)</span>
+                      </label>
+                      <div className="relative">
+                        <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                        <input
+                          type="tel"
+                          value={phone}
+                          onChange={(e) => setPhone(e.target.value)}
+                          placeholder="+91 9876543210 (leave blank for Gmail OTP)"
+                          className="w-full bg-slate-950/80 border border-slate-700 rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+                        />
+                      </div>
+                    </div>
+                  </>
                 )}
 
                 <div>
@@ -500,7 +463,7 @@ export default function LoginInterface({ googleOAuthEnabled = false, onAuthCompl
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
                     <>
-                      <span>{mode === 'login' ? 'Sign In' : 'Sign Up & Verify Email'}</span>
+                      <span>{mode === 'login' ? 'Sign In' : 'Sign Up & Send OTP'}</span>
                       <ArrowRight className="w-4 h-4" />
                     </>
                   )}
@@ -528,69 +491,6 @@ export default function LoginInterface({ googleOAuthEnabled = false, onAuthCompl
       <footer className="relative z-10 px-6 py-3 text-center text-[11px] text-slate-400/90">
         PathForge AI • Courses, Roadmaps, Internships &amp; Personal Career Agent
       </footer>
-
-      {/* Gmail Account Connect Modal */}
-      {showGoogleModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-3xl bg-white text-slate-900 shadow-2xl overflow-hidden animate-rise">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <GoogleLogo className="w-5 h-5" />
-                <span className="font-semibold text-sm text-slate-800">Connect your Gmail Account</span>
-              </div>
-              <button
-                onClick={() => setShowGoogleModal(false)}
-                className="text-slate-400 hover:text-slate-700 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleGoogleConnectSubmit} className="p-6 space-y-4">
-              <div>
-                <h3 className="text-lg font-bold text-slate-900">Sign in with Gmail</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  First-time sign-ins verify your Gmail with a one-time 6-digit code.
-                </p>
-              </div>
-
-              <div>
-                <label className="text-xs font-medium text-slate-700 block mb-1">Full Name</label>
-                <input
-                  type="text"
-                  required
-                  value={googleName}
-                  onChange={(e) => setGoogleName(e.target.value)}
-                  placeholder="e.g., Charan Pothula"
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-indigo-500"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-medium text-slate-700 block mb-1">Gmail Address</label>
-                <input
-                  type="email"
-                  required
-                  value={googleEmail}
-                  onChange={(e) => setGoogleEmail(e.target.value)}
-                  placeholder="yourname@gmail.com"
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-indigo-500"
-                />
-              </div>
-
-              {googleError && <p className="text-xs text-rose-600">{googleError}</p>}
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-sm font-semibold transition cursor-pointer"
-              >
-                {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Continue with Gmail'}
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

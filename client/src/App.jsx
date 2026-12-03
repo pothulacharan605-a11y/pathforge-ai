@@ -47,7 +47,7 @@ export default function App() {
     () => localStorage.getItem(ONBOARDED_KEY) !== '1'
   );
   const [aiMode, setAiMode] = useState('engine');
-  const [googleOAuthEnabled, setGoogleOAuthEnabled] = useState(false);
+  const [loginError, setLoginError] = useState('');
   const [busyAction, setBusyAction] = useState(null);
   const [error, setError] = useState(null);
   const [showProfileModal, setShowProfileModal] = useState(false);
@@ -63,13 +63,16 @@ export default function App() {
           setAuthToken(oauthToken);
           window.history.replaceState({}, '', window.location.pathname);
         } else if (authErr) {
-          setError('Google Sign-In did not complete. Please try again.');
+          setLoginError(
+            authErr === 'google_not_configured'
+              ? 'Google Sign-In needs GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET set in backend environment variables (server/.env or Vercel).'
+              : 'Google Sign-In did not complete. Please try again.'
+          );
           window.history.replaceState({}, '', window.location.pathname);
         }
 
         const health = await api.getHealth();
         setAiMode(health.aiConfigured ? 'gemini' : 'engine');
-        setGoogleOAuthEnabled(Boolean(health.googleOAuthEnabled));
 
         const token = getAuthToken();
         if (token) {
@@ -463,7 +466,7 @@ export default function App() {
   if (!authUser || !state) {
     return (
       <LoginInterface
-        googleOAuthEnabled={googleOAuthEnabled}
+        initialError={loginError}
         onAuthComplete={handleAuthComplete}
       />
     );

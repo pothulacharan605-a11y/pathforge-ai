@@ -34,7 +34,6 @@ export const api = {
   verifyOtp: (payload) => request('/api/auth/verify-otp', { method: 'POST', body: JSON.stringify(payload) }),
   resendOtp: (payload) => request('/api/auth/resend-otp', { method: 'POST', body: JSON.stringify(payload) }),
   login: (payload) => request('/api/auth/login', { method: 'POST', body: JSON.stringify(payload) }),
-  googleAuth: (payload) => request('/api/auth/google', { method: 'POST', body: JSON.stringify(payload) }),
   me: () => request('/api/auth/me'),
 
   getState: () => request('/api/state'),

@@ -7,13 +7,52 @@ export function isEmailDeliveryConfigured() {
   );
 }
 
+export function isSmsDeliveryConfigured() {
+  return Boolean(
+    process.env.TWILIO_ACCOUNT_SID &&
+    process.env.TWILIO_AUTH_TOKEN &&
+    process.env.TWILIO_FROM_NUMBER
+  );
+}
+
+export async function sendVerificationOtpSms({ toPhone, code }) {
+  if (!isSmsDeliveryConfigured()) {
+    throw new Error(
+      'SMS OTP delivery is not configured. Add TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_FROM_NUMBER in backend environment variables.'
+    );
+  }
+  const sid = process.env.TWILIO_ACCOUNT_SID.trim();
+  const token = process.env.TWILIO_AUTH_TOKEN.trim();
+  const from = process.env.TWILIO_FROM_NUMBER.trim();
+  const auth = Buffer.from(`${sid}:${token}`).toString('base64');
+
+  const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Basic ${auth}`,
+      'Content-Type': 'application/x-www-form-urlencoded'
+    },
+    body: new URLSearchParams({
+      To: toPhone,
+      From: from,
+      Body: `Your PathForge AI verification code is ${code}. Do not share this code with anyone. Valid for 10 minutes.`
+    })
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`SMS delivery failed: ${errText.slice(0, 160)}`);
+  }
+  return { delivered: true, provider: 'twilio_sms' };
+}
+
 export async function sendVerificationOtpEmail({ toEmail, fullName, code }) {
   const subject = `${code} is your PathForge AI verification code`;
   const html = `
     <div style="font-family:Inter,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#0f172a;color:#f8fafc;border-radius:16px;">
       <h2 style="margin:0 0 8px;color:#38bdf8;">PathForge AI</h2>
       <p style="margin:0 0 16px;color:#cbd5e1;">Hi ${fullName || 'Student'},</p>
-      <p style="margin:0 0 16px;color:#cbd5e1;">Use this one-time verification code to verify your email and activate your PathForge AI account:</p>
+      <p style="margin:0 0 16px;color:#cbd5e1;">Use this one-time verification code to verify your account. Never share this code with anyone:</p>
       <div style="font-size:32px;font-weight:800;letter-spacing:8px;text-align:center;padding:16px;background:#1e293b;border-radius:12px;color:#ffffff;margin-bottom:16px;">
         ${code}
       </div>
@@ -62,5 +101,7 @@ export async function sendVerificationOtpEmail({ toEmail, fullName, code }) {
     return { delivered: true, provider: 'gmail_smtp' };
   }
 
-  return { delivered: false, provider: 'none' };
+  throw new Error(
+    'Email OTP delivery is not configured on the server. Add SMTP_USER & SMTP_PASS (Gmail App Password) or RESEND_API_KEY in backend environment variables.'
+  );
 }
