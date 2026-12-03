@@ -4,7 +4,6 @@ import dotenv from 'dotenv';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createInitialState } from './seedData.js';
 import {
   resolveApiKey,
   generateAgentChatReply,
@@ -13,39 +12,19 @@ import {
   generateProjectBlueprint,
   generateCareerDiscovery
 } from './gemini.js';
+import {
+  resolveSupabaseConfig,
+  loadStudentState,
+  saveStudentState,
+  resetStudentState,
+  logCareerAssessment,
+  testSupabaseConnection
+} from './supabase.js';
 
 dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const DATA_DIR = path.join(__dirname, 'data');
-const STATE_FILE = path.join(DATA_DIR, 'student-state.json');
-
-function loadState() {
-  try {
-    if (fs.existsSync(STATE_FILE)) {
-      const raw = fs.readFileSync(STATE_FILE, 'utf8');
-      const parsed = JSON.parse(raw);
-      if (!parsed.discover || !parsed.discover.questionBanks) {
-        parsed.discover = createInitialState().discover;
-        saveState(parsed);
-      }
-      return parsed;
-    }
-  } catch (err) {
-    console.warn('Could not load saved state, initializing fresh seed:', err.message);
-  }
-  const initial = createInitialState();
-  saveState(initial);
-  return initial;
-}
-
-function saveState(state) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  state.profile.lastUpdated = new Date().toISOString();
-  fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2), 'utf8');
-  return state;
-}
 
 function applyDecisionAction(state, decision) {
   const { actionType, payload = {} } = decision;
@@ -75,8 +54,8 @@ function applyDecisionAction(state, decision) {
     if (payload.stage) {
       state.discover.stage = payload.stage;
       if (payload.stage === 'class10') state.profile.year = 'Class 10 Student';
-      if (payload.stage === 'class12') state.profile.year = 'Intermediate / Class 12';
-      if (payload.stage === 'undergrad') state.profile.year = '2nd Year B.Tech';
+      if (payload.stage === 'class12') state.profile.year = 'Intermediate (12th)';
+      if (payload.stage === 'undergrad') state.profile.year = 'B.Tech Undergrad';
     }
     if (payload.mappedTrackId) {
       const track = state.roadmap.tracks.find((t) => t.id === payload.mappedTrackId);
@@ -91,42 +70,52 @@ const PORT = Number(process.env.PORT) || 3001;
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));
 
-app.get('/api/health', (req, res) => {
+app.get('/api/health', async (req, res) => {
+  const supaCfg = resolveSupabaseConfig(req);
+  const supaTest = supaCfg ? await testSupabaseConnection(req) : { connected: false };
   res.json({
     ok: true,
     hasEnvGeminiKey: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length > 10),
-    hasRequestGeminiKey: Boolean(resolveApiKey(req))
+    hasRequestGeminiKey: Boolean(resolveApiKey(req)),
+    hasSupabaseConfig: Boolean(supaCfg),
+    supabaseConnected: Boolean(supaTest.connected),
+    storageMode: supaTest.connected ? 'supabase' : 'local'
   });
 });
 
-app.get('/api/state', (_req, res) => {
-  const state = loadState();
-  res.json(state);
+app.post('/api/supabase/test', async (req, res) => {
+  const result = await testSupabaseConnection(req);
+  res.json(result);
 });
 
-app.put('/api/state', (req, res) => {
-  const nextState = req.body;
+app.get('/api/state', async (req, res) => {
+  const { state, storageMode } = await loadStudentState(req);
+  res.json({ ...state, _storageMode: storageMode });
+});
+
+app.put('/api/state', async (req, res) => {
+  const nextState = { ...req.body };
+  delete nextState._storageMode;
   if (!nextState || typeof nextState !== 'object' || !nextState.profile) {
     return res.status(400).json({ error: 'Invalid student state payload' });
   }
-  saveState(nextState);
-  res.json(nextState);
+  const { state, storageMode } = await saveStudentState(req, nextState);
+  res.json({ ...state, _storageMode: storageMode });
 });
 
-app.post('/api/state/reset', (_req, res) => {
-  const fresh = createInitialState();
-  saveState(fresh);
-  res.json(fresh);
+app.post('/api/state/reset', async (req, res) => {
+  const { state, storageMode } = await resetStudentState(req);
+  res.json({ ...state, _storageMode: storageMode });
 });
 
-app.post('/api/roadmap/propose-switch', (req, res) => {
+app.post('/api/roadmap/propose-switch', async (req, res) => {
   const { trackId } = req.body || {};
-  const state = loadState();
+  const { state, storageMode } = await loadStudentState(req);
   const track = state.roadmap.tracks.find((t) => t.id === trackId);
   if (!track) return res.status(404).json({ error: 'Track not found' });
 
   if (track.id === state.roadmap.activeTrackId) {
-    return res.json({ state, message: 'Already on this track' });
+    return res.json({ state: { ...state, _storageMode: storageMode }, message: 'Already on this track' });
   }
 
   const existing = state.pendingDecisions.find(
@@ -148,18 +137,19 @@ app.post('/api/roadmap/propose-switch', (req, res) => {
       status: 'pending',
       createdAt: new Date().toISOString()
     });
-    saveState(state);
+    const saved = await saveStudentState(req, state);
+    return res.json({ state: { ...saved.state, _storageMode: saved.storageMode } });
   }
-  res.json({ state });
+  res.json({ state: { ...state, _storageMode: storageMode } });
 });
 
-app.post('/api/agent/decisions/:id/resolve', (req, res) => {
+app.post('/api/agent/decisions/:id/resolve', async (req, res) => {
   const { id } = req.params;
   const { decision: outcome } = req.body || {};
   if (!['approved', 'dismissed'].includes(outcome)) {
     return res.status(400).json({ error: 'decision must be "approved" or "dismissed"' });
   }
-  const state = loadState();
+  const { state } = await loadStudentState(req);
   const target = state.pendingDecisions.find((d) => d.id === id);
   if (!target) return res.status(404).json({ error: 'Decision proposal not found' });
 
@@ -183,8 +173,8 @@ app.post('/api/agent/decisions/:id/resolve', (req, res) => {
     });
   }
 
-  saveState(state);
-  res.json({ state });
+  const saved = await saveStudentState(req, state);
+  res.json({ state: { ...saved.state, _storageMode: saved.storageMode } });
 });
 
 app.post('/api/agent/chat', async (req, res) => {
@@ -192,7 +182,7 @@ app.post('/api/agent/chat', async (req, res) => {
   if (!message || !String(message).trim()) {
     return res.status(400).json({ error: 'Message is required' });
   }
-  const state = loadState();
+  const { state } = await loadStudentState(req);
   const userMsg = {
     id: `msg-u-${Date.now()}`,
     role: 'user',
@@ -231,12 +221,12 @@ app.post('/api/agent/chat', async (req, res) => {
     });
   }
 
-  saveState(state);
-  res.json({ state, mode: result.mode });
+  const saved = await saveStudentState(req, state);
+  res.json({ state: { ...saved.state, _storageMode: saved.storageMode }, mode: result.mode });
 });
 
 app.post('/api/agent/weekly-plan', async (req, res) => {
-  const state = loadState();
+  const { state } = await loadStudentState(req);
   const apiKey = resolveApiKey(req);
   const result = await generateWeeklyPlan({ apiKey, state });
   state.weeklyPlan = result.plan;
@@ -247,34 +237,42 @@ app.post('/api/agent/weekly-plan', async (req, res) => {
     mode: result.mode,
     content: `Generated a fresh 7-day plan (${result.plan.weekLabel}) focused on **${result.plan.focusTheme}**.`
   });
-  saveState(state);
-  res.json({ state, mode: result.mode });
+  const saved = await saveStudentState(req, state);
+  res.json({ state: { ...saved.state, _storageMode: saved.storageMode }, mode: result.mode });
 });
 
 app.post('/api/agent/challenge', async (req, res) => {
   const { skillName } = req.body || {};
-  const state = loadState();
+  const { state } = await loadStudentState(req);
   const chosenSkill = skillName || state.skills[0]?.name || 'PostgreSQL & SQL';
   const apiKey = resolveApiKey(req);
   const result = await generateSkillChallenge({ apiKey, state, skillName: chosenSkill });
   state.challenges.unshift(result.challenge);
-  saveState(state);
-  res.json({ state, challenge: result.challenge, mode: result.mode });
+  const saved = await saveStudentState(req, state);
+  res.json({
+    state: { ...saved.state, _storageMode: saved.storageMode },
+    challenge: result.challenge,
+    mode: result.mode
+  });
 });
 
 app.post('/api/agent/project-plan', async (req, res) => {
   const { ideaPrompt } = req.body || {};
-  const state = loadState();
+  const { state } = await loadStudentState(req);
   const apiKey = resolveApiKey(req);
   const result = await generateProjectBlueprint({ apiKey, state, ideaPrompt });
   state.projects.unshift(result.project);
-  saveState(state);
-  res.json({ state, project: result.project, mode: result.mode });
+  const saved = await saveStudentState(req, state);
+  res.json({
+    state: { ...saved.state, _storageMode: saved.storageMode },
+    project: result.project,
+    mode: result.mode
+  });
 });
 
 app.post('/api/discover/assess', async (req, res) => {
   const { stage, eduLevel, age, customDegree, answers, interestsNote } = req.body || {};
-  const state = loadState();
+  const { state } = await loadStudentState(req);
   const nextStage = stage || state.discover.stage || 'undergrad';
   const nextEdu = eduLevel || state.discover.eduLevel || 'btech';
   const nextAge = Number(age) || state.discover.age || 19;
@@ -309,14 +307,25 @@ app.post('/api/discover/assess', async (req, res) => {
     suggestedNextAction: `Review your top match (${result.recommendations[0]?.title}) and click "Choose This Career" to sync your roadmap.`
   });
 
-  saveState(state);
-  res.json({ state, summary: result.summary, mode: result.mode });
+  await logCareerAssessment(req, {
+    eduLevel: nextEdu,
+    age: nextAge,
+    answers: nextAnswers,
+    topRecommendation: result.recommendations[0]?.title
+  });
+
+  const saved = await saveStudentState(req, state);
+  res.json({
+    state: { ...saved.state, _storageMode: saved.storageMode },
+    summary: result.summary,
+    mode: result.mode
+  });
 });
 
-app.post('/api/discover/choose-career', (req, res) => {
+app.post('/api/discover/choose-career', async (req, res) => {
   const { careerTitle, stagePath, mappedTrackId } = req.body || {};
   if (!careerTitle) return res.status(400).json({ error: 'careerTitle is required' });
-  const state = loadState();
+  const { state, storageMode } = await loadStudentState(req);
 
   const existing = state.pendingDecisions.find(
     (d) => d.status === 'pending' && d.actionType === 'choose_career' && d.payload?.careerTitle === careerTitle
@@ -344,10 +353,11 @@ app.post('/api/discover/choose-career', (req, res) => {
       status: 'pending',
       createdAt: new Date().toISOString()
     });
-    saveState(state);
+    const saved = await saveStudentState(req, state);
+    return res.json({ state: { ...saved.state, _storageMode: saved.storageMode } });
   }
 
-  res.json({ state });
+  res.json({ state: { ...state, _storageMode: storageMode } });
 });
 
 // Serve production frontend if built

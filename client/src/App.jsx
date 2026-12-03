@@ -10,9 +10,11 @@ import {
   AlertCircle,
   Sparkles,
   Play,
-  LogOut
+  LogOut,
+  Database
 } from 'lucide-react';
 import { api, getSavedGeminiKey } from './api';
+import { getBrowserSupabaseClient } from './supabaseClient';
 import LoginInterface from './components/LoginInterface';
 import OnboardingExperience from './components/OnboardingExperience';
 import DiscoverView from './components/DiscoverView';
@@ -50,6 +52,7 @@ export default function App() {
   );
   const [onboardingPhase, setOnboardingPhase] = useState('wizard');
   const [aiMode, setAiMode] = useState('demo');
+  const [storageMode, setStorageMode] = useState('local');
   const [busyAction, setBusyAction] = useState(null);
   const [error, setError] = useState(null);
   const [showProfileModal, setShowProfileModal] = useState(false);
@@ -58,8 +61,27 @@ export default function App() {
   useEffect(() => {
     async function init() {
       try {
+        // Hydrate Google OAuth session from Supabase if user returned from OAuth redirect
+        const supa = getBrowserSupabaseClient();
+        if (supa) {
+          const { data } = await supa.auth.getSession();
+          const supaUser = data?.session?.user;
+          if (supaUser?.email) {
+            const name = supaUser.user_metadata?.full_name || supaUser.email.split('@')[0];
+            const initials = name
+              .split(/\s+/)
+              .slice(0, 2)
+              .map((p) => p[0]?.toUpperCase() || '')
+              .join('');
+            const googleUser = { name, email: supaUser.email, initials: initials || 'G', provider: 'supabase_google' };
+            localStorage.setItem(AUTH_KEY, JSON.stringify(googleUser));
+            setAuthUser(googleUser);
+          }
+        }
+
         const [health, initialState] = await Promise.all([api.getHealth(), api.getState()]);
         setAiMode(health.hasRequestGeminiKey || health.hasEnvGeminiKey ? 'gemini' : 'demo');
+        setStorageMode(initialState?._storageMode || health.storageMode || 'local');
         setState(initialState);
       } catch (err) {
         setError(err.message || 'Failed to connect to PathForge AI backend');
@@ -278,6 +300,7 @@ export default function App() {
     }));
     const health = await api.getHealth();
     setAiMode(getSavedGeminiKey() || health.hasEnvGeminiKey ? 'gemini' : 'demo');
+    setStorageMode(health.storageMode || 'local');
   };
 
   const handleResetDemo = async () => {
@@ -353,19 +376,29 @@ export default function App() {
     localStorage.setItem(AUTH_KEY, JSON.stringify(user));
     setAuthUser(user);
     setOnboardingPhase('wizard');
-    if (state) {
-      await persistState((prev) => ({
-        ...prev,
+    try {
+      const fresh = await api.getState();
+      setStorageMode(fresh?._storageMode || 'local');
+      const merged = {
+        ...fresh,
         profile: {
-          ...prev.profile,
-          name: user.name || prev.profile.name,
-          email: user.email || prev.profile.email
+          ...fresh.profile,
+          name: user.name || fresh.profile.name,
+          email: user.email || fresh.profile.email
         }
-      }));
+      };
+      const saved = await api.saveState(merged);
+      setState(saved);
+    } catch (err) {
+      setError(err.message);
     }
   };
 
-  const handleSignOut = () => {
+  const handleSignOut = async () => {
+    const supa = getBrowserSupabaseClient();
+    if (supa) {
+      await supa.auth.signOut().catch(() => {});
+    }
     localStorage.removeItem(AUTH_KEY);
     setAuthUser(null);
   };
@@ -452,6 +485,19 @@ export default function App() {
           >
             <Play className="w-3.5 h-3.5 fill-current text-indigo-400" />
             <span className="hidden sm:inline">Replay Intro &amp; ID</span>
+          </button>
+
+          <button
+            onClick={() => setShowProfileModal(true)}
+            className={`hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-medium transition cursor-pointer ${
+              storageMode === 'supabase'
+                ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300'
+                : 'bg-slate-900 border-slate-700/80 text-slate-400 hover:text-slate-200'
+            }`}
+            title="Configure Supabase Cloud Sync"
+          >
+            <Database className="w-3.5 h-3.5" />
+            <span>{storageMode === 'supabase' ? 'Supabase Cloud' : 'Local Sync'}</span>
           </button>
 
           <button
@@ -586,6 +632,7 @@ export default function App() {
       {showProfileModal && (
         <ProfileModal
           profile={state.profile}
+          storageMode={storageMode}
           onClose={() => setShowProfileModal(false)}
           onSaveProfile={handleSaveProfile}
           onResetDemo={handleResetDemo}

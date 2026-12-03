@@ -30,3 +30,16 @@ npm start
 ```
 
 Open `http://localhost:3001`. To enable Live Gemini 2.5 Flash responses, add `GEMINI_API_KEY=...` in `server/.env` or paste your key in the in-app **Settings** modal.
+
+## Connecting Supabase (Database + Google OAuth)
+
+1. Create a free Supabase project at [supabase.com](https://supabase.com).
+2. Open **SQL Editor** in your Supabase dashboard and run [supabase/schema.sql](supabase/schema.sql) to create `student_workspaces` and `career_assessments`.
+3. Add your project credentials in `server/.env` (see `server/.env.example`):
+   ```env
+   SUPABASE_URL=https://your-project.supabase.co
+   SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
+   ```
+   Or paste your Supabase URL & Key directly inside the **Settings -> Supabase Database Sync** panel in the UI and click **Test Connection**.
+4. *(Optional for live Google OAuth)* Enable **Google** under **Authentication -> Providers** in Supabase and set `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` in `client/.env` (or Settings).
+

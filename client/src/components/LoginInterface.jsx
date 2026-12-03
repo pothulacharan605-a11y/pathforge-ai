@@ -10,6 +10,7 @@ import {
   VolumeX,
   X
 } from 'lucide-react';
+import { getBrowserSupabaseClient, signInWithSupabaseGoogle } from '../supabaseClient';
 
 const PRESET_GOOGLE_ACCOUNTS = [
   {
@@ -344,6 +345,20 @@ export default function LoginInterface({ onLoginSuccess }) {
                 <h3 className="text-lg font-bold text-slate-900">Choose a Google Account</h3>
                 <p className="text-xs text-slate-500 mt-0.5">to continue to PathForge AI</p>
               </div>
+
+              {getBrowserSupabaseClient() && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await signInWithSupabaseGoogle();
+                    if (!res.ok) setAuthError(res.reason || 'Supabase Google OAuth failed');
+                  }}
+                  className="w-full flex items-center justify-center gap-2.5 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition cursor-pointer"
+                >
+                  <GoogleLogo className="w-4 h-4" />
+                  Continue via Live Supabase Google OAuth
+                </button>
+              )}
 
               {/* Saved Google Account Choices */}
               <div className="divide-y divide-slate-200 rounded-2xl border border-slate-200 overflow-hidden">

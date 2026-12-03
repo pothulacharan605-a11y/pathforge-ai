@@ -1,4 +1,7 @@
-const GEMINI_KEY_STORAGE = 'compass_os_gemini_key';
+import { getSavedSupabaseConfig } from './supabaseClient';
+
+const GEMINI_KEY_STORAGE = 'pathforge_gemini_key';
+const AUTH_KEY = 'pathforge_google_user';
 
 export function getSavedGeminiKey() {
   return localStorage.getItem(GEMINI_KEY_STORAGE) || '';
@@ -12,11 +15,27 @@ export function setSavedGeminiKey(key) {
   }
 }
 
+function getStudentEmailHeader() {
+  try {
+    const raw = localStorage.getItem(AUTH_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return parsed?.email || '';
+  } catch {
+    return '';
+  }
+}
+
 async function request(path, options = {}) {
   const apiKey = getSavedGeminiKey();
+  const supa = getSavedSupabaseConfig();
+  const studentEmail = getStudentEmailHeader();
+
   const headers = {
     'Content-Type': 'application/json',
     ...(apiKey ? { 'x-gemini-api-key': apiKey } : {}),
+    ...(supa.url ? { 'x-supabase-url': supa.url } : {}),
+    ...(supa.key ? { 'x-supabase-key': supa.key } : {}),
+    ...(studentEmail ? { 'x-student-email': studentEmail } : {}),
     ...(options.headers || {})
   };
 
@@ -30,6 +49,7 @@ async function request(path, options = {}) {
 
 export const api = {
   getHealth: () => request('/api/health'),
+  testSupabase: () => request('/api/supabase/test', { method: 'POST' }),
   getState: () => request('/api/state'),
   saveState: (state) => request('/api/state', { method: 'PUT', body: JSON.stringify(state) }),
   resetState: () => request('/api/state/reset', { method: 'POST' }),
