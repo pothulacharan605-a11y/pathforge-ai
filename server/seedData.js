@@ -2,6 +2,7 @@ export function createInitialState() {
   return {
     profile: {
       name: 'Aarav Sharma',
+      age: 19,
       year: '2nd Year B.Tech',
       major: 'Computer Science & Engineering',
       college: 'Tier-2 Engineering College',
@@ -370,64 +371,219 @@ export function createInitialState() {
     ],
     discover: {
       stage: 'undergrad',
+      eduLevel: 'btech',
+      age: 19,
       interestsNote: 'I enjoy building interactive apps and AI tools, and want a high-growth tech career without getting lost in random tutorials.',
       answers: {
-        q1: 'systems_and_products',
-        q2: 'hands_on_building',
-        q3: 'high_math_comfort',
-        q4: 'ai_and_software',
-        q5: 'startup_or_product'
+        bt_q1: 'second_year_unsure',
+        bt_q2: 'ai_llm_workflows',
+        bt_q3: 'need_projects',
+        bt_q4: 'ai_fullstack',
+        bt_q5: 'balanced_12_15'
       },
-      assessmentQuestions: [
-        {
-          id: 'q1',
-          question: 'What kind of problems naturally pull your attention?',
-          options: [
-            { value: 'systems_and_products', label: 'Building software products, apps, or intelligent tools' },
-            { value: 'data_and_patterns', label: 'Analyzing data, uncovering patterns & forecasting' },
-            { value: 'design_and_human', label: 'Designing intuitive experiences & human-centered workflows' },
-            { value: 'science_and_bio', label: 'Solving healthcare, climate, or hard-science problems' }
-          ]
-        },
-        {
-          id: 'q2',
-          question: 'How do you learn fastest when starting something new?',
-          options: [
-            { value: 'hands_on_building', label: 'Jumping straight into building mini-projects & breaking things' },
-            { value: 'structured_theory', label: 'Understanding math/theory deeply before coding' },
-            { value: 'visual_creative', label: 'Sketching, prototyping, and experimenting visually' },
-            { value: 'team_communication', label: 'Collaborating, interviewing users, and organizing projects' }
-          ]
-        },
-        {
-          id: 'q3',
-          question: 'How comfortable are you with Mathematics & Logical Reasoning?',
-          options: [
-            { value: 'high_math_comfort', label: 'Strong — I enjoy calculus, probability, and algorithmic puzzles' },
-            { value: 'applied_math', label: 'Moderate — I prefer practical logic over heavy proofs' },
-            { value: 'creative_over_math', label: 'Light — I thrive more in design, writing, or strategy' }
-          ]
-        },
-        {
-          id: 'q4',
-          question: 'Which domain excites you most for the next 5 years?',
-          options: [
-            { value: 'ai_and_software', label: 'Generative AI, Agents & Full-Stack Software' },
-            { value: 'cloud_and_security', label: 'Cloud Infrastructure, Distributed Systems & Cybersecurity' },
-            { value: 'product_and_fintech', label: 'FinTech, Business Analytics & Tech Product Management' },
-            { value: 'emerging_deeptech', label: 'Bioinformatics, Climate Tech, Robotics & Spatial Computing' }
-          ]
-        },
-        {
-          id: 'q5',
-          question: 'What kind of day-to-day environment appeals to you?',
-          options: [
-            { value: 'startup_or_product', label: 'Fast-moving product / engineering team shipping weekly' },
-            { value: 'research_lab', label: 'R&D lab exploring new algorithms and benchmarks' },
-            { value: 'consulting_leadership', label: 'Cross-functional strategy, client impact & leadership' }
-          ]
-        }
-      ],
+      questionBanks: {
+        class10: [
+          {
+            id: 'c10_q1',
+            question: 'Which Class 10 subjects genuinely make you lose track of time?',
+            options: [
+              { value: 'math_coding', label: 'Mathematics, logic puzzles & computer applications' },
+              { value: 'physics_making', label: 'Physics, machines, robotics & how tech works' },
+              { value: 'bio_health', label: 'Biology, human body & environmental science' },
+              { value: 'commerce_money', label: 'Economics, business, finance & entrepreneurship' },
+              { value: 'arts_design', label: 'Drawing, storytelling, social studies & visual design' }
+            ]
+          },
+          {
+            id: 'c10_q2',
+            question: 'After 10th board exams, how do you feel about competitive entrance prep (JEE / NEET / CLAT / Design)?',
+            options: [
+              { value: 'intense_stem', label: 'Ready for structured PCM/PCB coaching & problem-solving' },
+              { value: 'balanced_explore', label: 'Prefer balanced 11th–12th boards + hands-on skill projects' },
+              { value: 'creative_portfolio', label: 'Excited about building a design/business/creative portfolio' }
+            ]
+          },
+          {
+            id: 'c10_q3',
+            question: 'What kind of weekend activity feels like fun, not homework?',
+            options: [
+              { value: 'code_tinker', label: 'Coding mini-games in Python/Scratch or exploring AI tools' },
+              { value: 'science_lab', label: 'Doing science experiments or watching medical/bio documentaries' },
+              { value: 'business_sim', label: 'Tracking brands, stock-market sims, or organizing school events' },
+              { value: 'visual_media', label: 'Editing videos, sketching UI screens, or designing posters' }
+            ]
+          },
+          {
+            id: 'c10_q4',
+            question: 'Two years from now (Class 12), which career doors must stay wide open for you?',
+            options: [
+              { value: 'door_tech_ai', label: 'Software Engineering, AI, Robotics & Data Science' },
+              { value: 'door_bio_med', label: 'Medicine, Biotechnology & Computational Healthcare' },
+              { value: 'door_fintech_biz', label: 'FinTech, Business Analytics, Economics & Management' },
+              { value: 'door_ux_media', label: 'UI/UX Product Design, Psychology & Digital Media' }
+            ]
+          },
+          {
+            id: 'c10_q5',
+            question: 'Outside school classes, how much daily focus time feels sustainable right now?',
+            options: [
+              { value: 'steady_1hr', label: '45–60 mins/day exploring interests calmly' },
+              { value: 'focused_2hr', label: '2–3 hrs/day building strong foundation for 11th–12th' },
+              { value: 'weekend_sprint', label: 'Light weekdays + deeper exploration on weekends' }
+            ]
+          }
+        ],
+        class12: [
+          {
+            id: 'c12_q1',
+            question: 'Which Intermediate (11th–12th) stream are you completing or finished?',
+            options: [
+              { value: 'mpc_pcm', label: 'MPC / PCM (Mathematics, Physics, Chemistry)' },
+              { value: 'bipc_pcb', label: 'BiPC / PCB (Biology, Physics, Chemistry)' },
+              { value: 'mec_commerce_math', label: 'MEC / Commerce with Applied Mathematics' },
+              { value: 'cec_humanities', label: 'CEC / Humanities / Arts / Design' }
+            ]
+          },
+          {
+            id: 'c12_q2',
+            question: 'What matters most when picking your 3-to-4 year college degree?',
+            options: [
+              { value: 'high_growth_tech', label: 'Fast entry into AI, Software & Engineering internships' },
+              { value: 'deep_data_research', label: 'Strong Math, Statistics, Data Science & Research depth' },
+              { value: 'human_ux_design', label: 'Creative Product Design, UX & Human-AI Interaction' },
+              { value: 'fintech_strategy', label: 'FinTech, Business Analytics & Startup Leadership' }
+            ]
+          },
+          {
+            id: 'c12_q3',
+            question: 'Which first-year college lab or club project sounds most exciting?',
+            options: [
+              { value: 'build_ai_apps', label: 'Building full-stack web apps & helpful AI bots' },
+              { value: 'analyze_data_ml', label: 'Training Python data models on sports, health, or finance datasets' },
+              { value: 'prototype_figma', label: 'Designing sleek app prototypes in Figma & testing with users' },
+              { value: 'cloud_hardware', label: 'Setting up Linux servers, IoT hardware, or cloud security labs' }
+            ]
+          },
+          {
+            id: 'c12_q4',
+            question: 'Which degree pathway matches your current exam & admission reality?',
+            options: [
+              { value: 'btech_engg', label: 'B.Tech / B.E. (CSE, AI & ML, IT, or ECE)' },
+              { value: 'bs_bca_data', label: 'B.S. Data Science / B.Sc CS / BCA with strong portfolio' },
+              { value: 'bdes_bba', label: 'B.Des (Interaction/UX) or BBA (FinTech & Analytics)' }
+            ]
+          },
+          {
+            id: 'c12_q5',
+            question: 'By the end of your 2nd year in college, what win would make you proudest?',
+            options: [
+              { value: 'win_hackathon', label: 'Winning a hackathon & shipping 2 deployed AI/web products' },
+              { value: 'win_research', label: 'Publishing an ML/Bio/Data project or earning a research fellowship' },
+              { value: 'win_product', label: 'Leading a college product/design team & landing a summer internship' }
+            ]
+          }
+        ],
+        btech: [
+          {
+            id: 'bt_q1',
+            question: 'Which B.Tech stage & coding comfort describes you best right now?',
+            options: [
+              { value: 'first_year_basics', label: '1st Year — learning my first language & exploring tracks' },
+              { value: 'second_year_unsure', label: '2nd Year — know basics, unsure which specialization to lock in' },
+              { value: 'third_year_urgent', label: '3rd Year — urgent internship, DSA & flagship project prep' },
+              { value: 'non_cse_pivot', label: 'ECE / Mech / Civil — pivoting into software or AI engineering' }
+            ]
+          },
+          {
+            id: 'bt_q2',
+            question: 'In a 4-person college hackathon team, which role do you naturally grab?',
+            options: [
+              { value: 'ai_llm_workflows', label: 'AI / LLM integration, RAG pipelines & prompt engineering' },
+              { value: 'backend_apis', label: 'Backend APIs, PostgreSQL databases & system logic' },
+              { value: 'frontend_ux', label: 'React UI, interactive polish & product flow' },
+              { value: 'cloud_devops', label: 'Docker, cloud deployment, performance & security' }
+            ]
+          },
+          {
+            id: 'bt_q3',
+            question: 'What is blocking you most from feeling internship-ready right now?',
+            options: [
+              { value: 'need_projects', label: 'Too many tutorials, not enough standout deployed projects' },
+              { value: 'sql_backend_gap', label: 'Weak SQL, backend architecture, or real database experience' },
+              { value: 'dsa_oa_gap', label: 'Need structured DSA & Online Assessment (OA) consistency' },
+              { value: 'github_oss_gap', label: 'Want real GitHub workflow & Open-Source PR experience' }
+            ]
+          },
+          {
+            id: 'bt_q4',
+            question: 'Which engineering track excites you most for your next internship?',
+            options: [
+              { value: 'ai_fullstack', label: 'AI Systems & Full-Stack Engineering' },
+              { value: 'backend_cloud', label: 'Backend, Distributed Systems & Cloud Engineering' },
+              { value: 'applied_ml', label: 'Applied ML, Python & Data Engineering' },
+              { value: 'design_eng', label: 'AI Product & Frontend Design Engineering' }
+            ]
+          },
+          {
+            id: 'bt_q5',
+            question: 'How many focused hours/week can you realistically protect alongside college exams?',
+            options: [
+              { value: 'steady_6_8', label: '6–8 hrs/week (exam-safe consistent progress)' },
+              { value: 'balanced_12_15', label: '12–15 hrs/week (balanced upskilling + project sprints)' },
+              { value: 'sprint_18_plus', label: '18+ hrs/week (intensive internship preparation)' }
+            ]
+          }
+        ],
+        other: [
+          {
+            id: 'ot_q1',
+            question: 'Which degree or learning path are you currently pursuing?',
+            options: [
+              { value: 'bca_bsc_cs', label: 'BCA / B.Sc Computer Science or IT' },
+              { value: 'bba_bcom_eco', label: 'BBA / B.Com / Economics / Management' },
+              { value: 'bdes_ba_media', label: 'B.Des / BA / Psychology / Media & Communication' },
+              { value: 'diploma_self', label: 'Polytechnic Diploma / Bootcamp / Self-Taught' }
+            ]
+          },
+          {
+            id: 'ot_q2',
+            question: 'How do you want your degree to connect with modern AI & tech careers?',
+            options: [
+              { value: 'software_ai_dev', label: 'Full-Stack Software & AI App Development' },
+              { value: 'data_bi_analytics', label: 'Data Analytics, SQL Dashboards & Business Intelligence' },
+              { value: 'ux_product_design', label: 'UI/UX Product Design & AI Interface Prototyping' },
+              { value: 'fintech_pm', label: 'Product Management, Growth & FinTech Operations' }
+            ]
+          },
+          {
+            id: 'ot_q3',
+            question: 'How comfortable are you with writing code today?',
+            options: [
+              { value: 'coding_comfortable', label: 'Comfortable — already building small web apps or Python scripts' },
+              { value: 'coding_beginner', label: 'Beginner — learning logic, SQL, or JavaScript step by step' },
+              { value: 'nocode_strategy', label: 'Prefer design, analytics tools, or product strategy over heavy coding' }
+            ]
+          },
+          {
+            id: 'ot_q4',
+            question: 'What will give your profile the strongest edge alongside non-B.Tech degrees?',
+            options: [
+              { value: 'edge_live_projects', label: '2–3 deployed portfolio projects with real users & GitHub proof' },
+              { value: 'edge_data_cases', label: 'SQL + Python case studies solving real business problems' },
+              { value: 'edge_design_oss', label: 'Polished UX case studies or Open-Source contributions' }
+            ]
+          },
+          {
+            id: 'ot_q5',
+            question: 'What is your top 6-month goal?',
+            options: [
+              { value: 'goal_first_intern', label: 'Land my first internship or paid freelance project' },
+              { value: 'goal_skill_stack', label: 'Master one job-ready skill stack from zero confusion' },
+              { value: 'goal_switch_tech', label: 'Bridge cleanly from a non-engineering degree into tech/AI' }
+            ]
+          }
+        ]
+      },
       recommendations: [
         {
           id: 'rec-1',

@@ -34,26 +34,30 @@ const IDENTITY_CARDS = [
   {
     id: 'class10',
     stage: 'class10',
+    defaultAge: 15,
     title: 'Class 10 Student',
-    desc: 'Deciding stream (PCM / PCB / Commerce / Arts) & early skills'
+    desc: 'Age 14–16 • Deciding stream (PCM / PCB / Commerce / Arts)'
   },
   {
     id: 'class12',
     stage: 'class12',
+    defaultAge: 17,
     title: 'Intermediate (11th / 12th)',
-    desc: 'Choosing degree, college branch & entrance roadmap'
+    desc: 'Age 16–18 • Choosing degree, branch & entrance direction'
   },
   {
     id: 'btech',
     stage: 'undergrad',
+    defaultAge: 19,
     title: 'B.Tech / Engineering',
-    desc: 'Choosing tech specialization, projects, open source & internships'
+    desc: 'Age 18–22 • Choosing specialization, projects & internships'
   },
   {
     id: 'other',
     stage: 'undergrad',
+    defaultAge: 20,
     title: 'Any Other Degree / Custom',
-    desc: 'B.Sc, BCA, BBA, B.Des, Diploma — type your own track onto the ID card'
+    desc: 'Age 18–24 • B.Sc, BCA, BBA, B.Des, Diploma — custom track'
   }
 ];
 
@@ -66,7 +70,8 @@ export default function OnboardingExperience({
 }) {
   const [phase, setPhase] = useState(initialPhase); // 'intro' | 'wizard' | 'reveal'
   const [beatIndex, setBeatIndex] = useState(0);
-  const [eduLevel, setEduLevel] = useState('btech');
+  const [eduLevel, setEduLevel] = useState(state.discover.eduLevel || 'btech');
+  const [age, setAge] = useState(state.profile.age || 19);
   const [studentName, setStudentName] = useState(state.profile.name || '');
   const [customDegree, setCustomDegree] = useState('');
   const [stepIndex, setStepIndex] = useState(0); // 0 = ID selector, 1..N = questions, N+1 = note
@@ -75,8 +80,11 @@ export default function OnboardingExperience({
   const [revealResult, setRevealResult] = useState(null);
 
   const canvasRef = useRef(null);
-  const questions = state.discover.assessmentQuestions || [];
-  const totalWizardSteps = 1 + questions.length + 1; // ID card + 5 questions + curiosity note
+  const questions =
+    state.discover.questionBanks?.[eduLevel] ||
+    state.discover.questionBanks?.btech ||
+    [];
+  const totalWizardSteps = 1 + questions.length + 1; // ID card + 5 grade-specific questions + curiosity note
 
   // Animated particle constellation canvas for the intro video
   useEffect(() => {
@@ -156,6 +164,7 @@ export default function OnboardingExperience({
   const handleFinishQueries = async () => {
     const result = await onCompleteOnboarding({
       eduLevel,
+      age: Number(age) || 19,
       stage: mappedStage,
       studentName: studentName.trim() || state.profile.name,
       customDegree: customDegree.trim(),
@@ -261,6 +270,7 @@ export default function OnboardingExperience({
           <div className="lg:col-span-5">
             <FacelessStudentAvatar
               eduLevel={eduLevel}
+              age={age}
               studentName={studentName}
               customDegree={customDegree}
               matchedCareer={topMatch?.title}
@@ -345,6 +355,7 @@ export default function OnboardingExperience({
           <div className="lg:col-span-5 flex flex-col justify-center">
             <FacelessStudentAvatar
               eduLevel={eduLevel}
+              age={age}
               studentName={studentName}
               customDegree={customDegree}
             />
@@ -380,15 +391,28 @@ export default function OnboardingExperience({
                   </h2>
                 </div>
 
-                <div>
-                  <label className="text-xs text-slate-300 block mb-1">Your Name (printed on ID Card)</label>
-                  <input
-                    type="text"
-                    value={studentName}
-                    onChange={(e) => setStudentName(e.target.value)}
-                    placeholder="Enter your name..."
-                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="sm:col-span-2">
+                    <label className="text-xs text-slate-300 block mb-1">Your Name (printed on ID Card)</label>
+                    <input
+                      type="text"
+                      value={studentName}
+                      onChange={(e) => setStudentName(e.target.value)}
+                      placeholder="Enter your name..."
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs text-slate-300 block mb-1">Your Age</label>
+                    <input
+                      type="number"
+                      min="13"
+                      max="35"
+                      value={age}
+                      onChange={(e) => setAge(e.target.value)}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500"
+                    />
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -398,7 +422,11 @@ export default function OnboardingExperience({
                       <button
                         key={card.id}
                         type="button"
-                        onClick={() => setEduLevel(card.id)}
+                        onClick={() => {
+                          setEduLevel(card.id);
+                          setAge(card.defaultAge);
+                          setAnswers({});
+                        }}
                         className={`text-left p-3.5 rounded-xl border transition cursor-pointer ${
                           selected
                             ? 'bg-indigo-600/20 border-indigo-500 text-white shadow-md shadow-indigo-500/10'
@@ -440,7 +468,14 @@ export default function OnboardingExperience({
               <div key={currentQuestion.id} className="animate-rise space-y-4">
                 <div>
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-violet-400">
-                    Career Aptitude Query {stepIndex} of {questions.length}
+                    {eduLevel === 'class10'
+                      ? 'Class 10 Stream Query'
+                      : eduLevel === 'class12'
+                        ? 'Intermediate Degree Query'
+                        : eduLevel === 'other'
+                          ? 'Custom Degree Query'
+                          : 'B.Tech Specialization Query'}{' '}
+                    {stepIndex} of {questions.length} • Age {age}
                   </span>
                   <h2 className="text-xl font-bold text-white mt-1">
                     {currentQuestion.question}

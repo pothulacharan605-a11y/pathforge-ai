@@ -341,27 +341,37 @@ Project direction or interest: "${ideaPrompt || 'A practical campus or developer
   };
 }
 
-export async function generateCareerDiscovery({ apiKey, stage, answers, interestsNote }) {
+export async function generateCareerDiscovery({
+  apiKey,
+  stage,
+  eduLevel = 'btech',
+  age = 19,
+  customDegree = '',
+  answers,
+  interestsNote
+}) {
   const stageLabel =
-    stage === 'class10'
-      ? 'After Class 10 (Choosing Stream & Foundation)'
-      : stage === 'class12'
-        ? 'After Intermediate / Class 12 (Choosing Degree & Career Direction)'
-        : 'College Undergrad (Choosing Specialization & Internship Track)';
+    eduLevel === 'class10' || stage === 'class10'
+      ? `Class 10 Student (Age ${age}, Choosing 11th–12th Stream & Foundation)`
+      : eduLevel === 'class12' || stage === 'class12'
+        ? `Intermediate / Class 12 Student (Age ${age}, Choosing College Degree & Branch)`
+        : eduLevel === 'other'
+          ? `College / Custom Track Student (${customDegree || 'Non-B.Tech Degree'}, Age ${age})`
+          : `B.Tech Engineering Student (${customDegree || 'Undergrad'}, Age ${age})`;
 
   const systemInstruction = `You are Compass, an expert Indian & global AI career counselor helping a student choose their career path.
-Student stage: ${stageLabel}.
+Student stage & age: ${stageLabel}.
 Available internal roadmap track IDs you can map each recommendation to: "ai-fullstack", "backend-cloud", "applied-ml".
 Return strict JSON:
 {
-  "summary": "2-sentence encouraging personalized synthesis of their aptitude & curiosity.",
+  "summary": "2-sentence encouraging personalized synthesis tailored specifically to their age (${age}), grade, and assessment choices.",
   "recommendations": [
     {
       "id": "rec-1",
       "title": "Specific Career / Stream Path Title",
       "matchScore": 94,
       "stagePath": "Exact recommended stream after Class 10, degree after 12th, or college specialization",
-      "whyFit": "Concrete 1-2 sentence explanation tied to their answers",
+      "whyFit": "Concrete 1-2 sentence explanation tied to their age, grade & answers",
       "starterSkills": ["Skill 1", "Skill 2", "Skill 3"],
       "outlook": "Short 2026-2030 career demand note",
       "mappedTrackId": "ai-fullstack" | "backend-cloud" | "applied-ml"
@@ -370,7 +380,7 @@ Return strict JSON:
 }
 Provide exactly 3 ranked recommendations sorted by matchScore descending.`;
 
-  const prompt = `Stage: ${stageLabel}
+  const prompt = `Student profile: ${stageLabel}
 Assessment answers: ${JSON.stringify(answers)}
 Student curiosity/confusion note: "${interestsNote || 'Not specified'}"`;
 
@@ -400,29 +410,26 @@ Student curiosity/confusion note: "${interestsNote || 'Not specified'}"`;
     }
   }
 
-  // Context-aware deterministic recommendation engine
-  const q1 = answers?.q1 || 'systems_and_products';
-  const q3 = answers?.q3 || 'high_math_comfort';
-  const q4 = answers?.q4 || 'ai_and_software';
-  const note = (interestsNote || '').toLowerCase();
+  // Context-aware deterministic recommendation engine matching age & grade-specific answers
+  const answerBlob = `${Object.values(answers || {}).join(' ')} ${interestsNote || ''} ${customDegree || ''}`.toLowerCase();
 
   const stageMap = {
     class10: {
       ai: 'Choose Science (PCM + Computer Science) -> Target B.Tech CSE / AI & DS',
-      backend: 'Choose Science (PCM + CS) -> Target B.Tech CSE / IT Systems',
-      ml: 'Choose Science (PCM or Math + Bio) -> Target BS/B.Tech Data Science',
+      backend: 'Choose Science (PCM + CS) -> Target B.Tech CSE / Cloud & Systems',
+      ml: 'Choose Science (PCM or PCB + Math) -> Target BS/B.Tech Data Science or Bio-AI',
       design: 'Choose Arts/Science + Design Portfolio -> Target B.Des Interaction/UX',
       fintech: 'Choose Commerce + Applied Math -> Target BBA FinTech / Economics & Analytics'
     },
     class12: {
       ai: 'B.Tech CSE / AI & ML (or B.Sc CS + strong AI project portfolio)',
       backend: 'B.Tech CSE / ECE / IT with Cloud & Distributed Systems electives',
-      ml: 'B.S. / Integrated M.Sc in Data Science, Math & Computing',
+      ml: 'B.S. / Integrated M.Sc in Data Science, Math & Computing (or Computational Bio)',
       design: 'B.Des in Product/UX Design + Frontend Prototyping minors',
       fintech: 'BBA Analytics / FinTech or B.Tech + Financial Engineering minor'
     },
     undergrad: {
-      ai: 'Focus Semesters 4–6 on TypeScript/React, PostgreSQL, and Gemini RAG Systems',
+      ai: 'Focus Semesters on TypeScript/React, PostgreSQL, and Gemini RAG Systems',
       backend: 'Focus on Node.js/Go APIs, PostgreSQL Indexing, Docker & Cloud Reliability',
       ml: 'Focus on Python, FastAPI, SQL, Applied ML Modeling & Evaluation Pipelines',
       design: 'Focus on React, Tailwind, Figma Prototyping & Human-AI Interaction UX',
@@ -433,53 +440,95 @@ Student curiosity/confusion note: "${interestsNote || 'Not specified'}"`;
   const paths = stageMap[stage] || stageMap.undergrad;
   const recs = [];
 
-  if (q1 === 'data_and_patterns' || q4 === 'emerging_deeptech' || note.includes('data') || note.includes('bio') || note.includes('ml')) {
+  if (
+    answerBlob.includes('bio') ||
+    answerBlob.includes('bipc') ||
+    answerBlob.includes('data') ||
+    answerBlob.includes('ml') ||
+    answerBlob.includes('research') ||
+    answerBlob.includes('analytics')
+  ) {
+    const isBio = answerBlob.includes('bio') || answerBlob.includes('bipc');
     recs.push({
       id: 'rec-ml',
-      title: note.includes('bio') ? 'Computational Biology & Applied AI Engineer' : 'Applied ML & Data Engineer',
+      title: isBio ? 'Computational Biology & Health AI Analyst' : 'Applied ML & Data Engineer',
       matchScore: 95,
       stagePath: paths.ml,
-      whyFit: 'Your curiosity for patterns, strong analytical comfort, and interest in deep tech align directly with data-centric AI engineering.',
-      starterSkills: ['Python & FastAPI', 'PostgreSQL & SQL', 'Model Evaluation & RAG'],
+      whyFit: `Tailored for age ${age} (${eduLevel.toUpperCase()}): matches your analytical/data signals and preference for deep problem-solving.`,
+      starterSkills: isBio
+        ? ['Python & Pandas', 'Biostatistics & SQL', 'FastAPI & Health ML']
+        : ['Python & FastAPI', 'PostgreSQL & SQL', 'Model Evaluation & RAG'],
       outlook: 'High Growth in AI Labs, Healthcare & FinTech',
       mappedTrackId: 'applied-ml'
     });
   }
 
-  if (q1 === 'design_and_human' || note.includes('design') || note.includes('ux') || note.includes('creative')) {
+  if (
+    answerBlob.includes('design') ||
+    answerBlob.includes('ux') ||
+    answerBlob.includes('figma') ||
+    answerBlob.includes('arts') ||
+    answerBlob.includes('media') ||
+    answerBlob.includes('bdes')
+  ) {
     recs.push({
       id: 'rec-ux',
       title: 'AI Product & Design Engineer',
       matchScore: 93,
       stagePath: paths.design,
-      whyFit: 'Combines human-centered design instincts with interactive engineering to craft next-gen AI user experiences.',
-      starterSkills: ['React & TypeScript', 'UI/UX Prototyping', 'Streaming AI Interfaces'],
+      whyFit: `Designed for your creative & human-centered preferences at age ${age}, blending visual prototyping with modern AI interfaces.`,
+      starterSkills: ['Figma & UX Flows', 'React & Tailwind', 'Streaming AI Interfaces'],
       outlook: 'Surging Demand at Product Startups',
       mappedTrackId: 'ai-fullstack'
     });
   }
 
-  if (q4 === 'cloud_and_security' || note.includes('cloud') || note.includes('backend') || note.includes('security')) {
+  if (
+    answerBlob.includes('commerce') ||
+    answerBlob.includes('fintech') ||
+    answerBlob.includes('bba') ||
+    answerBlob.includes('mec') ||
+    answerBlob.includes('money') ||
+    answerBlob.includes('strategy')
+  ) {
+    recs.push({
+      id: 'rec-ft',
+      title: 'Product Analytics & FinTech Technologist',
+      matchScore: 92,
+      stagePath: paths.fintech,
+      whyFit: `Ideal bridge for age ${age} connecting business/finance curiosity with SQL, analytics, and AI product strategy.`,
+      starterSkills: ['SQL & Data Modeling', 'Python / BI Dashboards', 'Product Metrics'],
+      outlook: 'Strong Demand in FinTech & SaaS Product Teams',
+      mappedTrackId: 'applied-ml'
+    });
+  }
+
+  if (
+    answerBlob.includes('cloud') ||
+    answerBlob.includes('backend') ||
+    answerBlob.includes('devops') ||
+    answerBlob.includes('security') ||
+    answerBlob.includes('sql_backend')
+  ) {
     recs.push({
       id: 'rec-cloud',
-      title: 'Backend, Cloud & Security Engineer',
+      title: 'Backend, Cloud & Distributed Systems Engineer',
       matchScore: 92,
       stagePath: paths.backend,
-      whyFit: 'Matches your preference for reliable systems, infrastructure, and foundational engineering depth.',
-      starterSkills: ['Node.js & REST APIs', 'PostgreSQL & Caching', 'Docker & Cloud Security'],
+      whyFit: `Fits your system-architecture focus at age ${age}, prioritizing reliable APIs, databases, and cloud infrastructure.`,
+      starterSkills: ['Node.js & REST APIs', 'PostgreSQL & Indexing', 'Docker & Cloud'],
       outlook: 'Consistent High Demand Across SaaS & Enterprise',
       mappedTrackId: 'backend-cloud'
     });
   }
 
-  // Always ensure 3 rich, distinct options
   const defaults = [
     {
       id: 'rec-aifs',
       title: 'AI Systems & Full-Stack Engineer',
-      matchScore: q3 === 'high_math_comfort' ? 94 : 89,
+      matchScore: 94,
       stagePath: paths.ai,
-      whyFit: 'Balances fast product building with real backend & Generative AI skills—ideal if you learn best by shipping tools.',
+      whyFit: `Great fit for your ${stageLabel} stage—combines fast hands-on building with full-stack and Generative AI engineering.`,
       starterSkills: ['TypeScript & React', 'PostgreSQL & SQL', 'Gemini API & RAG'],
       outlook: 'Top Growth Career (2026–2030)',
       mappedTrackId: 'ai-fullstack'
@@ -489,19 +538,19 @@ Student curiosity/confusion note: "${interestsNote || 'Not specified'}"`;
       title: 'Backend & Distributed Cloud Architect',
       matchScore: 86,
       stagePath: paths.backend,
-      whyFit: 'Strong option if you enjoy system reliability, APIs, databases, and behind-the-scenes architecture.',
-      starterSkills: ['Node.js / Express', 'PostgreSQL & Indexing', 'Docker & Cloud'],
+      whyFit: 'Strong option if you enjoy system reliability, APIs, databases, and scalable engineering.',
+      starterSkills: ['Node.js / Express', 'PostgreSQL & Redis', 'Docker & Cloud'],
       outlook: 'High Stability & Strong Internship Conversion',
       mappedTrackId: 'backend-cloud'
     },
     {
-      id: 'rec-ft',
-      title: 'Product Analytics & FinTech Technologist',
-      matchScore: 81,
-      stagePath: paths.fintech,
-      whyFit: 'Great bridge between technology, data-backed decisions, and business/product leadership.',
-      starterSkills: ['SQL & Data Modeling', 'Python Analytics', 'Product Experimentation'],
-      outlook: 'Strong Demand in FinTech & SaaS Product Teams',
+      id: 'rec-ml-def',
+      title: 'Applied ML & Data Engineer',
+      matchScore: 82,
+      stagePath: paths.ml,
+      whyFit: 'Ideal if you want deeper quantitative modeling, data pipelines, and AI evaluation skills.',
+      starterSkills: ['Python & FastAPI', 'SQL & Analytics', 'RAG & Model Evaluation'],
+      outlook: 'Strong Demand in AI & Analytics Teams',
       mappedTrackId: 'applied-ml'
     }
   ];
@@ -513,7 +562,7 @@ Student curiosity/confusion note: "${interestsNote || 'Not specified'}"`;
 
   return {
     mode: 'demo',
-    summary: `Based on your ${stageLabel} stage and assessment choices, your strongest fit leans toward **${recs[0].title}** (${recs[0].matchScore}% match). Review the 3 paths below and propose locking one in so Compass can align your Roadmap and Weekly Plan.`,
+    summary: `For **${stageLabel}**, your strongest career match is **${recs[0].title}** (${recs[0].matchScore}% match). Lock one in below to sync your Roadmap and Weekly Action Plan.`,
     recommendations: recs.slice(0, 3)
   };
 }

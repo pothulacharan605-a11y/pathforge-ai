@@ -50,6 +50,7 @@ const OUTFIT_THEMES = {
 
 export default function FacelessStudentAvatar({
   eduLevel = 'btech',
+  age = 19,
   studentName = 'Student Explorer',
   customDegree = '',
   matchedCareer = ''
@@ -207,7 +208,12 @@ export default function FacelessStudentAvatar({
         </div>
         <div className="p-3.5 flex items-center justify-between gap-3">
           <div className="min-w-0 space-y-0.5">
-            <div className="text-xs font-bold text-white truncate">{displayName}</div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold text-white truncate">{displayName}</span>
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 shrink-0">
+                Age {age}
+              </span>
+            </div>
             <div className="text-[11px] text-indigo-300 font-medium truncate">{displayTrack}</div>
             <div className="text-[10px] text-slate-400 truncate pt-0.5">
               {matchedCareer ? `Target: ${matchedCareer}` : 'Status: Discovering Best Career'}

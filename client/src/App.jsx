@@ -287,6 +287,7 @@ export default function App() {
 
   const handleCompleteOnboarding = async ({
     eduLevel,
+    age,
     stage,
     studentName,
     customDegree,
@@ -296,7 +297,14 @@ export default function App() {
     setBusyAction('onboarding');
     setError(null);
     try {
-      const res = await api.assessCareerDiscovery({ stage, answers, interestsNote });
+      const res = await api.assessCareerDiscovery({
+        stage,
+        eduLevel,
+        age,
+        customDegree,
+        answers,
+        interestsNote
+      });
       const topMatch = res.state.discover?.recommendations?.[0];
       const yearLabel =
         eduLevel === 'class10'
@@ -312,6 +320,7 @@ export default function App() {
         profile: {
           ...res.state.profile,
           name: studentName || res.state.profile.name,
+          age: Number(age) || res.state.profile.age || 19,
           year: yearLabel,
           major: customDegree || res.state.profile.major,
           targetRole: topMatch?.title || res.state.profile.targetRole

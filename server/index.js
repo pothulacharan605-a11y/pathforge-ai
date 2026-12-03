@@ -26,7 +26,7 @@ function loadState() {
     if (fs.existsSync(STATE_FILE)) {
       const raw = fs.readFileSync(STATE_FILE, 'utf8');
       const parsed = JSON.parse(raw);
-      if (!parsed.discover) {
+      if (!parsed.discover || !parsed.discover.questionBanks) {
         parsed.discover = createInitialState().discover;
         saveState(parsed);
       }
@@ -273,9 +273,11 @@ app.post('/api/agent/project-plan', async (req, res) => {
 });
 
 app.post('/api/discover/assess', async (req, res) => {
-  const { stage, answers, interestsNote } = req.body || {};
+  const { stage, eduLevel, age, customDegree, answers, interestsNote } = req.body || {};
   const state = loadState();
   const nextStage = stage || state.discover.stage || 'undergrad';
+  const nextEdu = eduLevel || state.discover.eduLevel || 'btech';
+  const nextAge = Number(age) || state.discover.age || 19;
   const nextAnswers = answers || state.discover.answers || {};
   const nextNote = typeof interestsNote === 'string' ? interestsNote : state.discover.interestsNote;
 
@@ -283,11 +285,16 @@ app.post('/api/discover/assess', async (req, res) => {
   const result = await generateCareerDiscovery({
     apiKey,
     stage: nextStage,
+    eduLevel: nextEdu,
+    age: nextAge,
+    customDegree: customDegree || '',
     answers: nextAnswers,
     interestsNote: nextNote
   });
 
   state.discover.stage = nextStage;
+  state.discover.eduLevel = nextEdu;
+  state.discover.age = nextAge;
   state.discover.answers = nextAnswers;
   state.discover.interestsNote = nextNote;
   state.discover.recommendations = result.recommendations;

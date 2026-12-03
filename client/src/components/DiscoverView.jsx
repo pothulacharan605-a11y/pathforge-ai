@@ -14,18 +14,31 @@ import {
 const STAGES = [
   {
     id: 'class10',
+    stage: 'class10',
+    defaultAge: 15,
     label: 'After Class 10',
-    subtitle: 'Choosing Stream (PCM / PCB / Commerce / Design)'
+    subtitle: 'Age 14–16 • Choosing Stream (PCM / PCB / Commerce / Design)'
   },
   {
     id: 'class12',
+    stage: 'class12',
+    defaultAge: 17,
     label: 'After Intermediate (12th)',
-    subtitle: 'Choosing Degree, Branch & Entrance Direction'
+    subtitle: 'Age 16–18 • Choosing Degree, Branch & Entrance Direction'
   },
   {
-    id: 'undergrad',
-    label: 'College Undergrad',
-    subtitle: 'Choosing Specialization, Skills & Internship Track'
+    id: 'btech',
+    stage: 'undergrad',
+    defaultAge: 19,
+    label: 'B.Tech / Engineering',
+    subtitle: 'Age 18–22 • Choosing Specialization, Projects & Internships'
+  },
+  {
+    id: 'other',
+    stage: 'undergrad',
+    defaultAge: 20,
+    label: 'Any Other Degree',
+    subtitle: 'Age 18–24 • B.Sc, BCA, BBA, B.Des, Diploma & Custom Paths'
   }
 ];
 
@@ -37,21 +50,36 @@ export default function DiscoverView({
   onNavigateTab
 }) {
   const discover = state.discover;
-  const [stage, setStage] = useState(discover.stage || 'undergrad');
+  const [eduLevel, setEduLevel] = useState(discover.eduLevel || 'btech');
+  const [age, setAge] = useState(discover.age || state.profile.age || 19);
   const [answers, setAnswers] = useState(discover.answers || {});
   const [interestsNote, setInterestsNote] = useState(discover.interestsNote || '');
   const [explorerTab, setExplorerTab] = useState(
     discover.stage === 'class10' ? 'class10' : discover.stage === 'class12' ? 'class12' : 'emerging'
   );
 
-  const handleStageSelect = (nextStage) => {
-    setStage(nextStage);
-    setExplorerTab(nextStage === 'undergrad' ? 'emerging' : nextStage);
+  const selectedStageObj = STAGES.find((s) => s.id === eduLevel) || STAGES[2];
+  const activeQuestions =
+    discover.questionBanks?.[eduLevel] ||
+    discover.questionBanks?.btech ||
+    [];
+
+  const handleStageSelect = (card) => {
+    setEduLevel(card.id);
+    setAge(card.defaultAge);
+    setAnswers({});
+    setExplorerTab(card.stage === 'undergrad' ? 'emerging' : card.stage);
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    await onRunAssessment({ stage, answers, interestsNote });
+    await onRunAssessment({
+      stage: selectedStageObj.stage,
+      eduLevel,
+      age: Number(age) || selectedStageObj.defaultAge,
+      answers,
+      interestsNote
+    });
   };
 
   const pendingCareerTitles = new Set(
@@ -81,20 +109,33 @@ export default function DiscoverView({
         </p>
       </div>
 
-      {/* Step 1: Student Stage Selector */}
+      {/* Step 1: Student Stage & Age Selector */}
       <div className="rounded-2xl bg-slate-900/90 border border-slate-800 p-4 space-y-3">
-        <h2 className="text-sm font-semibold text-white flex items-center gap-2">
-          <GraduationCap className="w-4 h-4 text-indigo-400" />
-          Step 1: Where are you in your journey right now?
-        </h2>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <h2 className="text-sm font-semibold text-white flex items-center gap-2">
+            <GraduationCap className="w-4 h-4 text-indigo-400" />
+            Step 1: Where are you in your journey? (Queries adapt to your age &amp; grade)
+          </h2>
+          <label className="inline-flex items-center gap-2 text-xs text-slate-300">
+            <span>Age:</span>
+            <input
+              type="number"
+              min="13"
+              max="35"
+              value={age}
+              onChange={(e) => setAge(e.target.value)}
+              className="w-16 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white focus:outline-none focus:border-indigo-500"
+            />
+          </label>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {STAGES.map((s) => {
-            const active = stage === s.id;
+            const active = eduLevel === s.id;
             return (
               <button
                 key={s.id}
                 type="button"
-                onClick={() => handleStageSelect(s.id)}
+                onClick={() => handleStageSelect(s)}
                 className={`text-left rounded-xl p-3.5 border transition cursor-pointer ${
                   active
                     ? 'bg-indigo-600/20 border-indigo-500 text-white'
@@ -118,16 +159,16 @@ export default function DiscoverView({
           <div>
             <h2 className="text-sm font-semibold text-white flex items-center gap-2">
               <Compass className="w-4 h-4 text-violet-400" />
-              Step 2: AI Interest &amp; Aptitude Assessment
+              Step 2: Tailored Queries for {selectedStageObj.label} (Age {age})
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Answer 5 quick questions so Compass can match your strengths to streams, degrees, and emerging careers.
+              Questions change specifically for your grade and age so Compass matches you accurately.
             </p>
           </div>
         </div>
 
         <div className="space-y-4">
-          {discover.assessmentQuestions.map((q, idx) => (
+          {activeQuestions.map((q, idx) => (
             <div key={q.id} className="rounded-xl bg-slate-950/60 border border-slate-800 p-3.5 space-y-2.5">
               <div className="text-xs font-semibold text-slate-100">
                 {idx + 1}. {q.question}
