@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import {
   ArrowRight,
   Cloud,
@@ -8,11 +8,8 @@ import {
   Loader2,
   Lock,
   Mail,
-  Play,
   Sparkles,
   User,
-  Volume2,
-  VolumeX,
   X
 } from 'lucide-react';
 import { api } from '../api';
@@ -54,8 +51,6 @@ function CloudShape({ className = '', children }) {
 }
 
 export default function LoginInterface({ onAuthComplete }) {
-  const videoRef = useRef(null);
-  const [muted, setMuted] = useState(true);
   const [mode, setMode] = useState('login'); // 'login' | 'register'
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -68,20 +63,6 @@ export default function LoginInterface({ onAuthComplete }) {
   const [googleName, setGoogleName] = useState('');
   const [googleEmail, setGoogleEmail] = useState('');
   const [googleError, setGoogleError] = useState('');
-
-  const handleReplayVideo = () => {
-    if (videoRef.current) {
-      videoRef.current.currentTime = 0;
-      videoRef.current.play().catch(() => {});
-    }
-  };
-
-  const toggleMute = () => {
-    if (videoRef.current) {
-      videoRef.current.muted = !muted;
-      setMuted(!muted);
-    }
-  };
 
   const handleEmailAuth = async (e) => {
     e.preventDefault();
@@ -124,11 +105,10 @@ export default function LoginInterface({ onAuthComplete }) {
     <div className="relative min-h-screen w-full overflow-hidden bg-slate-950 text-white flex flex-col justify-between">
       {/* Fullscreen Background Video */}
       <video
-        ref={videoRef}
         src="/intro-login.mp4"
         autoPlay
         loop
-        muted={muted}
+        muted
         playsInline
         className="absolute inset-0 w-full h-full object-cover opacity-90"
       />
@@ -189,23 +169,6 @@ export default function LoginInterface({ onAuthComplete }) {
             <Compass className="w-5 h-5 text-white" />
           </div>
           <span className="font-bold text-base tracking-tight text-white">PathForge AI</span>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            onClick={handleReplayVideo}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900/65 hover:bg-slate-800/80 border border-white/15 text-xs text-slate-200 backdrop-blur-md transition cursor-pointer"
-          >
-            <Play className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Replay Video</span>
-          </button>
-          <button
-            onClick={toggleMute}
-            className="p-2 rounded-xl bg-slate-900/65 hover:bg-slate-800/80 border border-white/15 text-slate-200 backdrop-blur-md transition cursor-pointer"
-            title={muted ? 'Unmute video' : 'Mute video'}
-          >
-            {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-          </button>
         </div>
       </header>
 

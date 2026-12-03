@@ -2,6 +2,7 @@
   "name": "pathforge-ai",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "description": "PathForge AI - Personal AI Career Companion for Students",
   "scripts": {
     "install:all": "npm --prefix server install && npm --prefix client install",
@@ -9,5 +10,11 @@
     "dev:client": "npm --prefix client run dev",
     "build": "npm --prefix client run build",
     "start": "npm --prefix server start"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.4",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2"
   }
 }
