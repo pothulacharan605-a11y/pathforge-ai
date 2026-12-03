@@ -28,7 +28,6 @@ function readLocalDb() {
       const parsed = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
       return {
         users: parsed.users || {},
-        pendingOtps: parsed.pendingOtps || {},
         workspaces: parsed.workspaces || {},
         assessments: parsed.assessments || []
       };
@@ -36,7 +35,7 @@ function readLocalDb() {
   } catch (err) {
     console.warn('Local DB init fallback:', err.message);
   }
-  return { users: {}, pendingOtps: {}, workspaces: {}, assessments: [] };
+  return { users: {}, workspaces: {}, assessments: [] };
 }
 
 function writeLocalDb(db) {
@@ -96,7 +95,7 @@ export async function findUserByEmail(email) {
   if (supabase) {
     const { data, error } = await supabase
       .from('users')
-      .select('email, full_name, password_hash, auth_provider, email_verified, created_at')
+      .select('email, full_name, password_hash, auth_provider, created_at')
       .eq('email', cleanEmail)
       .maybeSingle();
     if (!error && data) return data;
@@ -110,8 +109,7 @@ export async function createOrUpdateUser({
   email,
   fullName,
   passwordHash = null,
-  authProvider = 'email',
-  emailVerified = false
+  authProvider = 'email'
 }) {
   const cleanEmail = String(email).trim().toLowerCase();
   const cleanName = String(fullName || cleanEmail.split('@')[0]).trim();
@@ -122,7 +120,6 @@ export async function createOrUpdateUser({
     full_name: cleanName,
     password_hash: passwordHash,
     auth_provider: authProvider,
-    email_verified: Boolean(emailVerified),
     created_at: now
   };
 
@@ -132,8 +129,7 @@ export async function createOrUpdateUser({
     ? {
         ...existing,
         full_name: cleanName || existing.full_name,
-        ...(passwordHash ? { password_hash: passwordHash } : {}),
-        email_verified: Boolean(emailVerified || existing.email_verified)
+        ...(passwordHash ? { password_hash: passwordHash } : {})
       }
     : record;
   writeLocalDb(db);
@@ -146,8 +142,7 @@ export async function createOrUpdateUser({
           email: cleanEmail,
           full_name: db.users[cleanEmail].full_name,
           password_hash: db.users[cleanEmail].password_hash,
-          auth_provider: authProvider,
-          email_verified: db.users[cleanEmail].email_verified
+          auth_provider: authProvider
         },
         { onConflict: 'email' }
       );
@@ -157,72 +152,6 @@ export async function createOrUpdateUser({
   }
 
   return db.users[cleanEmail];
-}
-
-export async function savePendingOtp(email, code) {
-  const cleanEmail = String(email || '').trim().toLowerCase();
-  const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
-
-  const db = readLocalDb();
-  db.pendingOtps[cleanEmail] = { code: String(code), expires_at: expiresAt };
-  writeLocalDb(db);
-
-  const supabase = getBackendSupabase();
-  if (supabase) {
-    try {
-      await supabase.from('pending_otps').upsert(
-        { email: cleanEmail, code: String(code), expires_at: expiresAt },
-        { onConflict: 'email' }
-      );
-    } catch (err) {
-      console.warn('Supabase OTP upsert warning:', err.message);
-    }
-  }
-}
-
-export async function verifyPendingOtp(email, submittedCode) {
-  const cleanEmail = String(email || '').trim().toLowerCase();
-  const cleanCode = String(submittedCode || '').trim();
-  if (!cleanEmail || !cleanCode) return { ok: false, error: 'Email and verification code are required.' };
-
-  let record = null;
-  const supabase = getBackendSupabase();
-  if (supabase) {
-    const { data, error } = await supabase
-      .from('pending_otps')
-      .select('code, expires_at')
-      .eq('email', cleanEmail)
-      .maybeSingle();
-    if (!error && data) record = data;
-  }
-
-  const db = readLocalDb();
-  if (!record) record = db.pendingOtps[cleanEmail] || null;
-  if (!record) return { ok: false, error: 'No pending verification code found. Please click Resend OTP.' };
-  if (Date.now() > new Date(record.expires_at).getTime()) {
-    return { ok: false, error: 'Verification code expired. Please click Resend OTP.' };
-  }
-  if (record.code !== cleanCode) {
-    return { ok: false, error: 'Invalid 6-digit verification code. Please check and try again.' };
-  }
-
-  delete db.pendingOtps[cleanEmail];
-  if (db.users[cleanEmail]) {
-    db.users[cleanEmail].email_verified = true;
-  }
-  writeLocalDb(db);
-
-  if (supabase) {
-    try {
-      await supabase.from('pending_otps').delete().eq('email', cleanEmail);
-      await supabase.from('users').update({ email_verified: true }).eq('email', cleanEmail);
-    } catch (err) {
-      console.warn('Supabase OTP cleanup warning:', err.message);
-    }
-  }
-
-  const user = await findUserByEmail(cleanEmail);
-  return { ok: true, user };
 }
 
 function hydrateWorkspaceState(parsed, userEmail, userName) {

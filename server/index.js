@@ -1,7 +1,6 @@
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,19 +22,11 @@ import {
   verifySessionToken,
   findUserByEmail,
   createOrUpdateUser,
-  savePendingOtp,
-  verifyPendingOtp,
   loadWorkspace,
   saveWorkspace,
   recordAssessment,
   isSupabaseConfiguredOnBackend
 } from './db.js';
-import {
-  isEmailDeliveryConfigured,
-  isSmsDeliveryConfigured,
-  sendVerificationOtpEmail,
-  sendVerificationOtpSms
-} from './mailer.js';
 import { createInitialState } from './seedData.js';
 
 dotenv.config();
@@ -128,25 +119,15 @@ app.get('/api/health', (_req, res) => {
     ok: true,
     database: isSupabaseConfiguredOnBackend() ? 'supabase' : 'persistent-db',
     aiConfigured: Boolean(resolveApiKey()),
-    googleOAuthEnabled: isGoogleOAuthConfigured(),
-    emailOtpDelivery: isEmailDeliveryConfigured(),
-    smsOtpDelivery: isSmsDeliveryConfigured()
+    googleOAuthEnabled: isGoogleOAuthConfigured()
   });
 });
 
-async function dispatchPrivateOtp({ email, phone, fullName, code }) {
-  if (phone && phone.trim().length >= 8) {
-    return sendVerificationOtpSms({ toPhone: phone.trim(), code });
-  }
-  return sendVerificationOtpEmail({ toEmail: email, fullName, code });
-}
-
-// Authentication Routes (Sign Up + Private Gmail/SMS OTP Verification + Sign In + Direct Google OAuth 2.0)
+// Authentication Routes (Sign Up + Sign In + Direct Google OAuth 2.0)
 app.post('/api/auth/register', async (req, res) => {
-  const { name, email, phone, password } = req.body || {};
+  const { name, email, password } = req.body || {};
   const cleanEmail = String(email || '').trim().toLowerCase();
   const cleanName = String(name || '').trim();
-  const cleanPhone = String(phone || '').trim();
 
   if (!cleanName || cleanName.length < 2) {
     return res.status(400).json({ error: 'Please enter your full name (at least 2 characters).' });
@@ -159,52 +140,21 @@ app.post('/api/auth/register', async (req, res) => {
   }
 
   const existing = await findUserByEmail(cleanEmail);
-  if (existing && existing.password_hash && existing.email_verified) {
+  if (existing && existing.password_hash) {
     return res.status(409).json({ error: 'An account with this email already exists. Please Sign In.' });
   }
 
-  await createOrUpdateUser({
+  const user = await createOrUpdateUser({
     email: cleanEmail,
     fullName: cleanName,
     passwordHash: hashPassword(String(password)),
-    authProvider: 'email',
-    emailVerified: false
+    authProvider: 'email'
   });
 
-  const code = String(crypto.randomInt(100000, 1000000));
-  await savePendingOtp(cleanEmail, code);
-
-  try {
-    const delivery = await dispatchPrivateOtp({
-      email: cleanEmail,
-      phone: cleanPhone,
-      fullName: cleanName,
-      code
-    });
-    return res.status(201).json({
-      requiresVerification: true,
-      email: cleanEmail,
-      channel: cleanPhone ? 'sms' : 'email',
-      deliveryProvider: delivery.provider
-    });
-  } catch (err) {
-    return res.status(503).json({
-      error: err.message || 'Unable to send private OTP. Configure Gmail SMTP / Resend / Twilio on the backend.'
-    });
-  }
-});
-
-app.post('/api/auth/verify-otp', async (req, res) => {
-  const { email, code } = req.body || {};
-  const result = await verifyPendingOtp(email, code);
-  if (!result.ok) {
-    return res.status(400).json({ error: result.error });
-  }
-  const user = result.user;
   const token = createSessionToken(user);
   const workspace = await loadWorkspace(user.email, user.full_name);
 
-  res.json({
+  res.status(201).json({
     token,
     user: {
       name: user.full_name,
@@ -214,36 +164,6 @@ app.post('/api/auth/verify-otp', async (req, res) => {
     },
     state: workspace
   });
-});
-
-app.post('/api/auth/resend-otp', async (req, res) => {
-  const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
-  const cleanPhone = String(req.body?.phone || '').trim();
-  const user = await findUserByEmail(cleanEmail);
-  if (!user) {
-    return res.status(404).json({ error: 'No pending account found for this email.' });
-  }
-
-  const code = String(crypto.randomInt(100000, 1000000));
-  await savePendingOtp(cleanEmail, code);
-
-  try {
-    const delivery = await dispatchPrivateOtp({
-      email: cleanEmail,
-      phone: cleanPhone,
-      fullName: user.full_name,
-      code
-    });
-    return res.json({
-      ok: true,
-      email: cleanEmail,
-      deliveryProvider: delivery.provider
-    });
-  } catch (err) {
-    return res.status(503).json({
-      error: err.message || 'Unable to resend private OTP. Configure Gmail SMTP / Resend / Twilio on the backend.'
-    });
-  }
 });
 
 app.post('/api/auth/login', async (req, res) => {
@@ -263,23 +183,6 @@ app.post('/api/auth/login', async (req, res) => {
   }
   if (!verifyPassword(String(password), user.password_hash)) {
     return res.status(401).json({ error: 'Invalid email ID or password.' });
-  }
-
-  if (user.email_verified === false) {
-    const code = String(crypto.randomInt(100000, 1000000));
-    await savePendingOtp(cleanEmail, code);
-    try {
-      const delivery = await sendVerificationOtpEmail({ toEmail: cleanEmail, fullName: user.full_name, code });
-      return res.status(200).json({
-        requiresVerification: true,
-        email: cleanEmail,
-        deliveryProvider: delivery.provider
-      });
-    } catch (err) {
-      return res.status(503).json({
-        error: err.message || 'Account is not verified yet and OTP email delivery is not configured.'
-      });
-    }
   }
 
   const token = createSessionToken(user);

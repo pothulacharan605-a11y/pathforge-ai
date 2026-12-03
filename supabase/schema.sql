@@ -6,14 +6,6 @@ create table if not exists public.users (
   full_name text not null,
   password_hash text,
   auth_provider text not null default 'email',
-  email_verified boolean not null default false,
-  created_at timestamptz not null default now()
-);
-
-create table if not exists public.pending_otps (
-  email text primary key,
-  code text not null,
-  expires_at timestamptz not null,
   created_at timestamptz not null default now()
 );
 
