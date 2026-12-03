@@ -509,6 +509,7 @@ export default function App() {
             <span className="w-5 h-5 rounded-full bg-indigo-600 text-[10px] font-bold text-white flex items-center justify-center">
               {authUser.initials || 'PF'}
             </span>
+            <span className="hidden sm:inline">Sign Out</span>
             <LogOut className="w-3.5 h-3.5" />
           </button>
         </div>

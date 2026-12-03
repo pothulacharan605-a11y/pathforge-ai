@@ -170,12 +170,43 @@ export default function LoginInterface({ onAuthComplete }) {
           </div>
           <span className="font-bold text-base tracking-tight text-white">PathForge AI</span>
         </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setMode('login');
+              setError('');
+            }}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+              mode === 'login'
+                ? 'bg-white text-slate-900 shadow'
+                : 'bg-slate-900/65 hover:bg-slate-800/80 border border-white/15 text-slate-200'
+            }`}
+          >
+            Sign In
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode('register');
+              setError('');
+            }}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+              mode === 'register'
+                ? 'bg-indigo-600 text-white shadow'
+                : 'bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-400/40 text-indigo-100'
+            }`}
+          >
+            Sign Up
+          </button>
+        </div>
       </header>
 
       {/* Main Content: Right-Aligned Frosted-Glass Internshala/Simplilearn Style Auth Card */}
       <main className="relative z-10 flex-1 flex items-center justify-center lg:justify-end px-4 sm:px-10 lg:px-16 py-6">
         <div className="w-full max-w-md rounded-3xl bg-slate-900/75 backdrop-blur-2xl border border-white/20 shadow-[0_24px_80px_rgba(2,6,23,0.82)] p-6 sm:p-8 space-y-5">
-          {/* Login / Sign Up Switcher */}
+          {/* Sign In / Sign Up Switcher */}
           <div className="flex p-1 rounded-2xl bg-slate-950/70 border border-white/10">
             <button
               type="button"
@@ -189,7 +220,7 @@ export default function LoginInterface({ onAuthComplete }) {
                   : 'text-slate-300 hover:text-white'
               }`}
             >
-              Student Login
+              Sign In
             </button>
             <button
               type="button"
@@ -203,7 +234,7 @@ export default function LoginInterface({ onAuthComplete }) {
                   : 'text-slate-300 hover:text-white'
               }`}
             >
-              Create Free Account
+              Sign Up
             </button>
           </div>
 
@@ -218,13 +249,13 @@ export default function LoginInterface({ onAuthComplete }) {
             className="w-full flex items-center justify-center gap-3 px-5 py-3 rounded-2xl bg-white hover:bg-slate-100 disabled:opacity-60 text-slate-900 font-semibold text-sm shadow-lg transition cursor-pointer"
           >
             <GoogleLogo className="w-5 h-5" />
-            <span>Continue with Google</span>
+            <span>Sign in with Google</span>
           </button>
 
           <div className="relative flex items-center">
             <div className="flex-grow border-t border-white/15" />
             <span className="shrink mx-3 text-[11px] text-slate-400 uppercase tracking-wider">
-              OR {mode === 'login' ? 'Login' : 'Sign Up'} with Email
+              OR {mode === 'login' ? 'Sign In' : 'Sign Up'} with Email
             </span>
             <div className="flex-grow border-t border-white/15" />
           </div>
@@ -302,7 +333,7 @@ export default function LoginInterface({ onAuthComplete }) {
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
                 <>
-                  <span>{mode === 'login' ? 'Login to PathForge' : 'Create Account & Start'}</span>
+                  <span>{mode === 'login' ? 'Sign In' : 'Create Account & Sign Up'}</span>
                   <ArrowRight className="w-4 h-4" />
                 </>
               )}
@@ -310,7 +341,7 @@ export default function LoginInterface({ onAuthComplete }) {
           </form>
 
           <p className="text-[11px] text-center text-slate-400">
-            {mode === 'login' ? 'New to PathForge AI? ' : 'Already registered? '}
+            {mode === 'login' ? 'New to PathForge AI? ' : 'Already have an account? '}
             <button
               type="button"
               onClick={() => {
@@ -319,7 +350,7 @@ export default function LoginInterface({ onAuthComplete }) {
               }}
               className="text-sky-300 hover:underline font-medium cursor-pointer"
             >
-              {mode === 'login' ? 'Create an account' : 'Login here'}
+              {mode === 'login' ? 'Sign Up' : 'Sign In'}
             </button>
           </p>
         </div>
