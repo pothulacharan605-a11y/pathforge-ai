@@ -47,6 +47,7 @@ export default function App() {
     () => localStorage.getItem(ONBOARDED_KEY) !== '1'
   );
   const [aiMode, setAiMode] = useState('engine');
+  const [googleOAuthEnabled, setGoogleOAuthEnabled] = useState(false);
   const [busyAction, setBusyAction] = useState(null);
   const [error, setError] = useState(null);
   const [showProfileModal, setShowProfileModal] = useState(false);
@@ -54,8 +55,21 @@ export default function App() {
   useEffect(() => {
     async function init() {
       try {
+        // Capture auth_token returned from Google OAuth 2.0 callback
+        const params = new URLSearchParams(window.location.search);
+        const oauthToken = params.get('auth_token');
+        const authErr = params.get('auth_error');
+        if (oauthToken) {
+          setAuthToken(oauthToken);
+          window.history.replaceState({}, '', window.location.pathname);
+        } else if (authErr) {
+          setError('Google Sign-In did not complete. Please try again.');
+          window.history.replaceState({}, '', window.location.pathname);
+        }
+
         const health = await api.getHealth();
         setAiMode(health.aiConfigured ? 'gemini' : 'engine');
+        setGoogleOAuthEnabled(Boolean(health.googleOAuthEnabled));
 
         const token = getAuthToken();
         if (token) {
@@ -447,7 +461,12 @@ export default function App() {
   }
 
   if (!authUser || !state) {
-    return <LoginInterface onAuthComplete={handleAuthComplete} />;
+    return (
+      <LoginInterface
+        googleOAuthEnabled={googleOAuthEnabled}
+        onAuthComplete={handleAuthComplete}
+      />
+    );
   }
 
   if (showOnboarding) {

@@ -33,4 +33,11 @@ This repository includes [vercel.json](vercel.json) and [api/index.js](api/index
 npx vercel --prod
 ```
 
-Add `AUTH_SECRET`, `GEMINI_API_KEY`, `SUPABASE_URL`, and `SUPABASE_SERVICE_ROLE_KEY` under **Project Settings -> Environment Variables** in Vercel.
+Add these environment variables under **Project Settings -> Environment Variables** in Vercel:
+
+- `AUTH_SECRET` — random 32+ char secret for signing session tokens
+- `GEMINI_API_KEY` — *(optional)* for live Gemini 2.5 Flash AI responses
+- `SUPABASE_URL` & `SUPABASE_SERVICE_ROLE_KEY` — *(optional)* for Supabase Postgres persistence (after running [supabase/schema.sql](supabase/schema.sql))
+- `GOOGLE_CLIENT_ID` & `GOOGLE_CLIENT_SECRET` — *(optional)* enables official Google/Gmail OAuth 2.0 (`/api/auth/google/callback` on your Vercel domain)
+- `SMTP_USER` & `SMTP_PASS` (e.g. Gmail App Password) or `RESEND_API_KEY` — *(optional)* sends real 6-digit one-time verification OTP emails to users' Gmail inboxes on Sign Up
+

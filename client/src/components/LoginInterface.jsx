@@ -1,13 +1,16 @@
 import React, { useState } from 'react';
 import {
   ArrowRight,
+  CheckCircle2,
   Cloud,
   Compass,
   Eye,
   EyeOff,
+  KeyRound,
   Loader2,
   Lock,
   Mail,
+  RefreshCw,
   Sparkles,
   User,
   X
@@ -50,7 +53,7 @@ function CloudShape({ className = '', children }) {
   );
 }
 
-export default function LoginInterface({ onAuthComplete }) {
+export default function LoginInterface({ googleOAuthEnabled = false, onAuthComplete }) {
   const [mode, setMode] = useState('login'); // 'login' | 'register'
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -59,6 +62,12 @@ export default function LoginInterface({ onAuthComplete }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  // One-Time Email / Gmail Verification OTP State
+  const [otpPending, setOtpPending] = useState(null); // { email, deliveryProvider, otpPreview? }
+  const [otpCode, setOtpCode] = useState('');
+  const [otpMessage, setOtpMessage] = useState('');
+
+  // Gmail Account Connect Modal
   const [showGoogleModal, setShowGoogleModal] = useState(false);
   const [googleName, setGoogleName] = useState('');
   const [googleEmail, setGoogleEmail] = useState('');
@@ -73,6 +82,37 @@ export default function LoginInterface({ onAuthComplete }) {
         mode === 'register'
           ? await api.register({ name, email, password })
           : await api.login({ email, password });
+
+      if (res.requiresVerification) {
+        setOtpPending({
+          email: res.email,
+          deliveryProvider: res.deliveryProvider,
+          otpPreview: res.otpPreview || ''
+        });
+        setOtpCode('');
+        setOtpMessage(
+          res.deliveryProvider && res.deliveryProvider !== 'none'
+            ? `A 6-digit verification code was sent to ${res.email}. Check your Gmail inbox.`
+            : `Enter your one-time 6-digit verification code for ${res.email}.`
+        );
+      } else {
+        onAuthComplete(res);
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e) => {
+    e.preventDefault();
+    if (!otpPending?.email || !otpCode.trim()) return;
+    setError('');
+    setLoading(true);
+    try {
+      const res = await api.verifyOtp({ email: otpPending.email, code: otpCode.trim() });
+      setOtpPending(null);
       onAuthComplete(res);
     } catch (err) {
       setError(err.message);
@@ -81,11 +121,44 @@ export default function LoginInterface({ onAuthComplete }) {
     }
   };
 
-  const handleGoogleContinue = async (chosenName, chosenEmail) => {
-    const cleanEmail = String(chosenEmail || '').trim().toLowerCase();
-    const cleanName = String(chosenName || '').trim();
+  const handleResendOtp = async () => {
+    if (!otpPending?.email) return;
+    setError('');
+    setLoading(true);
+    try {
+      const res = await api.resendOtp({ email: otpPending.email });
+      setOtpPending({
+        email: res.email,
+        deliveryProvider: res.deliveryProvider,
+        otpPreview: res.otpPreview || ''
+      });
+      setOtpMessage(
+        res.deliveryProvider && res.deliveryProvider !== 'none'
+          ? `New verification code sent to ${res.email}.`
+          : `Fresh 6-digit verification code generated for ${res.email}.`
+      );
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleGoogleButtonClick = () => {
+    if (googleOAuthEnabled) {
+      window.location.href = '/api/auth/google/start';
+      return;
+    }
+    setGoogleError('');
+    setShowGoogleModal(true);
+  };
+
+  const handleGoogleConnectSubmit = async (e) => {
+    e.preventDefault();
+    const cleanEmail = String(googleEmail || '').trim().toLowerCase();
+    const cleanName = String(googleName || '').trim();
     if (!cleanName || !cleanEmail.includes('@')) {
-      setGoogleError('Please enter your full name and Google email address.');
+      setGoogleError('Please enter your full name and Gmail address.');
       return;
     }
     setGoogleError('');
@@ -93,7 +166,21 @@ export default function LoginInterface({ onAuthComplete }) {
     try {
       const res = await api.googleAuth({ name: cleanName, email: cleanEmail });
       setShowGoogleModal(false);
-      onAuthComplete(res);
+      if (res.requiresVerification) {
+        setOtpPending({
+          email: res.email,
+          deliveryProvider: res.deliveryProvider,
+          otpPreview: res.otpPreview || ''
+        });
+        setOtpCode('');
+        setOtpMessage(
+          res.deliveryProvider && res.deliveryProvider !== 'none'
+            ? `One-time verification code sent to your Gmail (${res.email}).`
+            : `Verify your Gmail (${res.email}) with this one-time 6-digit code.`
+        );
+      } else {
+        onAuthComplete(res);
+      }
     } catch (err) {
       setGoogleError(err.message);
     } finally {
@@ -175,11 +262,12 @@ export default function LoginInterface({ onAuthComplete }) {
           <button
             type="button"
             onClick={() => {
+              setOtpPending(null);
               setMode('login');
               setError('');
             }}
             className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
-              mode === 'login'
+              mode === 'login' && !otpPending
                 ? 'bg-white text-slate-900 shadow'
                 : 'bg-slate-900/65 hover:bg-slate-800/80 border border-white/15 text-slate-200'
             }`}
@@ -189,11 +277,12 @@ export default function LoginInterface({ onAuthComplete }) {
           <button
             type="button"
             onClick={() => {
+              setOtpPending(null);
               setMode('register');
               setError('');
             }}
             className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
-              mode === 'register'
+              mode === 'register' || otpPending
                 ? 'bg-indigo-600 text-white shadow'
                 : 'bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-400/40 text-indigo-100'
             }`}
@@ -203,156 +292,236 @@ export default function LoginInterface({ onAuthComplete }) {
         </div>
       </header>
 
-      {/* Main Content: Right-Aligned Frosted-Glass Internshala/Simplilearn Style Auth Card */}
+      {/* Main Content */}
       <main className="relative z-10 flex-1 flex items-center justify-center lg:justify-end px-4 sm:px-10 lg:px-16 py-6">
-        <div className="w-full max-w-md rounded-3xl bg-slate-900/75 backdrop-blur-2xl border border-white/20 shadow-[0_24px_80px_rgba(2,6,23,0.82)] p-6 sm:p-8 space-y-5">
-          {/* Sign In / Sign Up Switcher */}
-          <div className="flex p-1 rounded-2xl bg-slate-950/70 border border-white/10">
-            <button
-              type="button"
-              onClick={() => {
-                setMode('login');
-                setError('');
-              }}
-              className={`flex-1 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
-                mode === 'login'
-                  ? 'bg-indigo-600 text-white shadow'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              Sign In
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode('register');
-                setError('');
-              }}
-              className={`flex-1 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
-                mode === 'register'
-                  ? 'bg-indigo-600 text-white shadow'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              Sign Up
-            </button>
-          </div>
-
-          {/* Primary Google Sign-In */}
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => {
-              setGoogleError('');
-              setShowGoogleModal(true);
-            }}
-            className="w-full flex items-center justify-center gap-3 px-5 py-3 rounded-2xl bg-white hover:bg-slate-100 disabled:opacity-60 text-slate-900 font-semibold text-sm shadow-lg transition cursor-pointer"
-          >
-            <GoogleLogo className="w-5 h-5" />
-            <span>Sign in with Google</span>
-          </button>
-
-          <div className="relative flex items-center">
-            <div className="flex-grow border-t border-white/15" />
-            <span className="shrink mx-3 text-[11px] text-slate-400 uppercase tracking-wider">
-              OR {mode === 'login' ? 'Sign In' : 'Sign Up'} with Email
-            </span>
-            <div className="flex-grow border-t border-white/15" />
-          </div>
-
-          {/* Email ID & Password Form */}
-          <form onSubmit={handleEmailAuth} className="space-y-3.5">
-            {mode === 'register' && (
-              <div>
-                <label className="text-xs text-slate-300 block mb-1">Full Name</label>
-                <div className="relative">
-                  <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                  <input
-                    type="text"
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g., Charan Pothula"
-                    className="w-full bg-slate-950/80 border border-slate-700 rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
-                  />
+        <div className="w-full max-w-md rounded-3xl bg-slate-900/78 backdrop-blur-2xl border border-white/20 shadow-[0_24px_80px_rgba(2,6,23,0.85)] p-6 sm:p-8 space-y-5">
+          {otpPending ? (
+            /* One-Time Verification Screen */
+            <form onSubmit={handleVerifyOtp} className="space-y-4 animate-rise">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center">
+                  <KeyRound className="w-5 h-5 text-emerald-300" />
+                </div>
+                <div>
+                  <h2 className="text-lg font-bold text-white">One-Time Verification</h2>
+                  <p className="text-xs text-slate-300">{otpPending.email}</p>
                 </div>
               </div>
-            )}
 
-            <div>
-              <label className="text-xs text-slate-300 block mb-1">Email ID</label>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+              <p className="text-xs text-slate-200 leading-relaxed">{otpMessage}</p>
+
+              {otpPending.otpPreview && (
+                <div className="rounded-xl bg-indigo-950/60 border border-indigo-400/35 px-3.5 py-2.5 text-xs text-indigo-200 flex items-center justify-between">
+                  <span>One-Time Verification Code:</span>
+                  <strong className="text-base tracking-widest text-white font-mono">
+                    {otpPending.otpPreview}
+                  </strong>
+                </div>
+              )}
+
+              <div>
+                <label className="text-xs text-slate-300 block mb-1">Enter 6-Digit Verification Code</label>
                 <input
-                  type="email"
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
                   required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="student@college.edu or name@gmail.com"
-                  className="w-full bg-slate-950/80 border border-slate-700 rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                  placeholder="000000"
+                  className="w-full bg-slate-950/90 border border-slate-700 rounded-xl px-4 py-3 text-center text-lg font-mono tracking-[0.4em] text-white focus:outline-none focus:border-emerald-500"
                 />
               </div>
-            </div>
 
-            <div>
-              <label className="text-xs text-slate-300 block mb-1">Password</label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  minLength={6}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Minimum 6 characters"
-                  className="w-full bg-slate-950/80 border border-slate-700 rounded-xl pl-10 pr-10 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
-                />
+              {error && (
+                <div className="rounded-xl bg-rose-950/70 border border-rose-500/40 px-3 py-2 text-xs text-rose-200">
+                  {error}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={loading || otpCode.length < 6}
+                className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-indigo-600 hover:from-emerald-400 hover:to-indigo-500 disabled:opacity-50 text-white font-semibold text-sm shadow-lg transition cursor-pointer"
+              >
+                {loading ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <>
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Verify &amp; Activate Account</span>
+                  </>
+                )}
+              </button>
+
+              <div className="flex items-center justify-between text-xs text-slate-400 pt-1">
                 <button
                   type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  className="absolute right-3 top-2.5 text-slate-400 hover:text-white cursor-pointer"
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  onClick={() => {
+                    setOtpPending(null);
+                    setError('');
+                  }}
+                  className="hover:text-white cursor-pointer"
                 >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  ← Change Email
+                </button>
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={handleResendOtp}
+                  className="inline-flex items-center gap-1 text-sky-300 hover:text-sky-200 cursor-pointer"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  Resend OTP
                 </button>
               </div>
-            </div>
-
-            {error && (
-              <div className="rounded-xl bg-rose-950/70 border border-rose-500/40 px-3 py-2 text-xs text-rose-200">
-                {error}
+            </form>
+          ) : (
+            /* Sign In / Sign Up Card */
+            <>
+              <div className="flex p-1 rounded-2xl bg-slate-950/70 border border-white/10">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('login');
+                    setError('');
+                  }}
+                  className={`flex-1 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                    mode === 'login'
+                      ? 'bg-indigo-600 text-white shadow'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  Sign In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('register');
+                    setError('');
+                  }}
+                  className={`flex-1 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                    mode === 'register'
+                      ? 'bg-indigo-600 text-white shadow'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  Sign Up
+                </button>
               </div>
-            )}
 
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl bg-gradient-to-r from-indigo-600 to-sky-600 hover:from-indigo-500 hover:to-sky-500 disabled:opacity-50 text-white font-semibold text-sm shadow-lg shadow-indigo-500/25 transition cursor-pointer"
-            >
-              {loading ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <>
-                  <span>{mode === 'login' ? 'Sign In' : 'Create Account & Sign Up'}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </>
-              )}
-            </button>
-          </form>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={handleGoogleButtonClick}
+                className="w-full flex items-center justify-center gap-3 px-5 py-3 rounded-2xl bg-white hover:bg-slate-100 disabled:opacity-60 text-slate-900 font-semibold text-sm shadow-lg transition cursor-pointer"
+              >
+                <GoogleLogo className="w-5 h-5" />
+                <span>Sign in with Gmail / Google</span>
+              </button>
 
-          <p className="text-[11px] text-center text-slate-400">
-            {mode === 'login' ? 'New to PathForge AI? ' : 'Already have an account? '}
-            <button
-              type="button"
-              onClick={() => {
-                setMode(mode === 'login' ? 'register' : 'login');
-                setError('');
-              }}
-              className="text-sky-300 hover:underline font-medium cursor-pointer"
-            >
-              {mode === 'login' ? 'Sign Up' : 'Sign In'}
-            </button>
-          </p>
+              <div className="relative flex items-center">
+                <div className="flex-grow border-t border-white/15" />
+                <span className="shrink mx-3 text-[11px] text-slate-400 uppercase tracking-wider">
+                  OR {mode === 'login' ? 'Sign In' : 'Sign Up'} with Email
+                </span>
+                <div className="flex-grow border-t border-white/15" />
+              </div>
+
+              <form onSubmit={handleEmailAuth} className="space-y-3.5">
+                {mode === 'register' && (
+                  <div>
+                    <label className="text-xs text-slate-300 block mb-1">Full Name</label>
+                    <div className="relative">
+                      <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                      <input
+                        type="text"
+                        required
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        placeholder="e.g., Charan Pothula"
+                        className="w-full bg-slate-950/80 border border-slate-700 rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <label className="text-xs text-slate-300 block mb-1">Gmail / Email ID</label>
+                  <div className="relative">
+                    <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                    <input
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="yourname@gmail.com"
+                      className="w-full bg-slate-950/80 border border-slate-700 rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-xs text-slate-300 block mb-1">Password</label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Minimum 6 characters"
+                      className="w-full bg-slate-950/80 border border-slate-700 rounded-xl pl-10 pr-10 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      className="absolute right-3 top-2.5 text-slate-400 hover:text-white cursor-pointer"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                {error && (
+                  <div className="rounded-xl bg-rose-950/70 border border-rose-500/40 px-3 py-2 text-xs text-rose-200">
+                    {error}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl bg-gradient-to-r from-indigo-600 to-sky-600 hover:from-indigo-500 hover:to-sky-500 disabled:opacity-50 text-white font-semibold text-sm shadow-lg shadow-indigo-500/25 transition cursor-pointer"
+                >
+                  {loading ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <>
+                      <span>{mode === 'login' ? 'Sign In' : 'Sign Up & Verify Email'}</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </>
+                  )}
+                </button>
+              </form>
+
+              <p className="text-[11px] text-center text-slate-400">
+                {mode === 'login' ? 'New to PathForge AI? ' : 'Already have an account? '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode(mode === 'login' ? 'register' : 'login');
+                    setError('');
+                  }}
+                  className="text-sky-300 hover:underline font-medium cursor-pointer"
+                >
+                  {mode === 'login' ? 'Sign Up' : 'Sign In'}
+                </button>
+              </p>
+            </>
+          )}
         </div>
       </main>
 
@@ -360,14 +529,14 @@ export default function LoginInterface({ onAuthComplete }) {
         PathForge AI • Courses, Roadmaps, Internships &amp; Personal Career Agent
       </footer>
 
-      {/* Google Account Sign-In Modal */}
+      {/* Gmail Account Connect Modal */}
       {showGoogleModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
           <div className="w-full max-w-md rounded-3xl bg-white text-slate-900 shadow-2xl overflow-hidden animate-rise">
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <GoogleLogo className="w-5 h-5" />
-                <span className="font-semibold text-sm text-slate-800">Continue with Google</span>
+                <span className="font-semibold text-sm text-slate-800">Connect your Gmail Account</span>
               </div>
               <button
                 onClick={() => setShowGoogleModal(false)}
@@ -377,17 +546,11 @@ export default function LoginInterface({ onAuthComplete }) {
               </button>
             </div>
 
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                handleGoogleContinue(googleName, googleEmail);
-              }}
-              className="p-6 space-y-4"
-            >
+            <form onSubmit={handleGoogleConnectSubmit} className="p-6 space-y-4">
               <div>
-                <h3 className="text-lg font-bold text-slate-900">Sign in with your Google Account</h3>
+                <h3 className="text-lg font-bold text-slate-900">Sign in with Gmail</h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Your career progress, courses, and applications are saved to your account.
+                  First-time sign-ins verify your Gmail with a one-time 6-digit code.
                 </p>
               </div>
 
@@ -404,13 +567,13 @@ export default function LoginInterface({ onAuthComplete }) {
               </div>
 
               <div>
-                <label className="text-xs font-medium text-slate-700 block mb-1">Google Email ID</label>
+                <label className="text-xs font-medium text-slate-700 block mb-1">Gmail Address</label>
                 <input
                   type="email"
                   required
                   value={googleEmail}
                   onChange={(e) => setGoogleEmail(e.target.value)}
-                  placeholder="name@gmail.com"
+                  placeholder="yourname@gmail.com"
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-indigo-500"
                 />
               </div>
@@ -422,7 +585,7 @@ export default function LoginInterface({ onAuthComplete }) {
                 disabled={loading}
                 className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-sm font-semibold transition cursor-pointer"
               >
-                {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Continue to PathForge AI'}
+                {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Continue with Gmail'}
               </button>
             </form>
           </div>
