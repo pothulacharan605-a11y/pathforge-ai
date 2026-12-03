@@ -3,28 +3,19 @@ import {
   ArrowRight,
   Cloud,
   Compass,
+  Eye,
+  EyeOff,
+  Loader2,
+  Lock,
+  Mail,
   Play,
   Sparkles,
+  User,
   Volume2,
   VolumeX,
   X
 } from 'lucide-react';
-import { getBrowserSupabaseClient, signInWithSupabaseGoogle } from '../supabaseClient';
-
-const PRESET_GOOGLE_ACCOUNTS = [
-  {
-    name: 'Aarav Sharma',
-    email: 'aarav.sharma@gmail.com',
-    initials: 'AS',
-    color: 'from-indigo-500 to-violet-600'
-  },
-  {
-    name: 'Priya Nair',
-    email: 'priya.nair.dev@gmail.com',
-    initials: 'PN',
-    color: 'from-sky-500 to-emerald-500'
-  }
-];
+import { api } from '../api';
 
 function GoogleLogo({ className = 'w-5 h-5' }) {
   return (
@@ -62,13 +53,21 @@ function CloudShape({ className = '', children }) {
   );
 }
 
-export default function LoginInterface({ onLoginSuccess }) {
+export default function LoginInterface({ onAuthComplete }) {
   const videoRef = useRef(null);
   const [muted, setMuted] = useState(true);
+  const [mode, setMode] = useState('login'); // 'login' | 'register'
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
   const [showGoogleModal, setShowGoogleModal] = useState(false);
-  const [customName, setCustomName] = useState('');
-  const [customEmail, setCustomEmail] = useState('');
-  const [authError, setAuthError] = useState('');
+  const [googleName, setGoogleName] = useState('');
+  const [googleEmail, setGoogleEmail] = useState('');
+  const [googleError, setGoogleError] = useState('');
 
   const handleReplayVideo = () => {
     if (videoRef.current) {
@@ -84,25 +83,41 @@ export default function LoginInterface({ onLoginSuccess }) {
     }
   };
 
-  const completeGoogleLogin = (name, email) => {
-    const cleanName = name.trim();
-    const cleanEmail = email.trim();
+  const handleEmailAuth = async (e) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      const res =
+        mode === 'register'
+          ? await api.register({ name, email, password })
+          : await api.login({ email, password });
+      onAuthComplete(res);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleGoogleContinue = async (chosenName, chosenEmail) => {
+    const cleanEmail = String(chosenEmail || '').trim().toLowerCase();
+    const cleanName = String(chosenName || '').trim();
     if (!cleanName || !cleanEmail.includes('@')) {
-      setAuthError('Please enter your name and a valid Gmail / Google email.');
+      setGoogleError('Please enter your full name and Google email address.');
       return;
     }
-    const initials = cleanName
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((p) => p[0]?.toUpperCase() || '')
-      .join('');
-    setShowGoogleModal(false);
-    onLoginSuccess({
-      name: cleanName,
-      email: cleanEmail,
-      initials: initials || 'PF',
-      provider: 'google'
-    });
+    setGoogleError('');
+    setLoading(true);
+    try {
+      const res = await api.googleAuth({ name: cleanName, email: cleanEmail });
+      setShowGoogleModal(false);
+      onAuthComplete(res);
+    } catch (err) {
+      setGoogleError(err.message);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -119,10 +134,10 @@ export default function LoginInterface({ onLoginSuccess }) {
       />
 
       {/* Atmospheric Sky + Slate Overlays */}
-      <div className="absolute inset-0 bg-gradient-to-r from-slate-950/60 via-slate-950/35 to-slate-950/85 pointer-events-none" />
+      <div className="absolute inset-0 bg-gradient-to-r from-slate-950/55 via-slate-950/35 to-slate-950/88 pointer-events-none" />
       <div className="absolute inset-0 bg-[radial-gradient(circle_at_25%_25%,rgba(56,189,248,0.16),transparent_45%),radial-gradient(circle_at_80%_70%,rgba(99,102,241,0.22),transparent_50%)] pointer-events-none" />
 
-      {/* Drifting Soft Clouds (Replacing Bubbles) */}
+      {/* Drifting Soft Clouds */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
         <svg
           viewBox="0 0 220 90"
@@ -138,15 +153,7 @@ export default function LoginInterface({ onLoginSuccess }) {
         >
           <path d="M52 78h118a26 26 0 0 0 4-51.7A38 38 0 0 0 100 18a32 32 0 0 0-58 14A24 24 0 0 0 52 78Z" />
         </svg>
-        <svg
-          viewBox="0 0 220 90"
-          className="absolute top-20 right-[6%] w-72 text-indigo-100/12 animate-cloud-drift-reverse hidden lg:block"
-          fill="currentColor"
-        >
-          <path d="M52 78h118a26 26 0 0 0 4-51.7A38 38 0 0 0 100 18a32 32 0 0 0-58 14A24 24 0 0 0 52 78Z" />
-        </svg>
 
-        {/* Soft Thought Clouds on Left */}
         <div className="hidden lg:block absolute top-28 left-12 animate-cloud-drift">
           <CloudShape>
             <div className="flex items-center gap-2 text-xs font-semibold">
@@ -169,7 +176,7 @@ export default function LoginInterface({ onLoginSuccess }) {
           <CloudShape>
             <div className="flex items-center gap-2 text-xs font-semibold">
               <Sparkles className="w-4 h-4 text-emerald-300" />
-              <span>Which skills, projects &amp; career path?</span>
+              <span>Courses, Internships &amp; Career Path</span>
             </div>
           </CloudShape>
         </div>
@@ -202,52 +209,171 @@ export default function LoginInterface({ onLoginSuccess }) {
         </div>
       </header>
 
-      {/* Main Content: Clean Right-Aligned Frosted-Glass Google Login Card (No extra avatar above login) */}
+      {/* Main Content: Right-Aligned Frosted-Glass Internshala/Simplilearn Style Auth Card */}
       <main className="relative z-10 flex-1 flex items-center justify-center lg:justify-end px-4 sm:px-10 lg:px-16 py-6">
-        <div className="w-full max-w-md rounded-3xl bg-slate-900/65 backdrop-blur-2xl border border-white/20 shadow-[0_24px_80px_rgba(2,6,23,0.78)] p-6 sm:p-8 space-y-6">
-          <div className="space-y-1.5">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-sky-300">
-              <Cloud className="w-3.5 h-3.5" />
-              PathForge AI
-            </span>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-              Begin Your Career Path
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              Sign in with Google to build your Student ID, answer age-tailored queries, and generate your step-by-step career roadmap.
-            </p>
+        <div className="w-full max-w-md rounded-3xl bg-slate-900/75 backdrop-blur-2xl border border-white/20 shadow-[0_24px_80px_rgba(2,6,23,0.82)] p-6 sm:p-8 space-y-5">
+          {/* Login / Sign Up Switcher */}
+          <div className="flex p-1 rounded-2xl bg-slate-950/70 border border-white/10">
+            <button
+              type="button"
+              onClick={() => {
+                setMode('login');
+                setError('');
+              }}
+              className={`flex-1 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                mode === 'login'
+                  ? 'bg-indigo-600 text-white shadow'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              Student Login
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('register');
+                setError('');
+              }}
+              className={`flex-1 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                mode === 'register'
+                  ? 'bg-indigo-600 text-white shadow'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              Create Free Account
+            </button>
           </div>
 
+          {/* Primary Google Sign-In */}
           <button
             type="button"
+            disabled={loading}
             onClick={() => {
-              setAuthError('');
+              setGoogleError('');
               setShowGoogleModal(true);
             }}
-            className="w-full flex items-center justify-center gap-3 px-5 py-3.5 rounded-2xl bg-white hover:bg-slate-100 text-slate-900 font-semibold text-sm shadow-xl shadow-white/10 transition transform hover:-translate-y-0.5 cursor-pointer"
+            className="w-full flex items-center justify-center gap-3 px-5 py-3 rounded-2xl bg-white hover:bg-slate-100 disabled:opacity-60 text-slate-900 font-semibold text-sm shadow-lg transition cursor-pointer"
           >
             <GoogleLogo className="w-5 h-5" />
-            <span>Login with Google</span>
+            <span>Continue with Google</span>
           </button>
 
+          <div className="relative flex items-center">
+            <div className="flex-grow border-t border-white/15" />
+            <span className="shrink mx-3 text-[11px] text-slate-400 uppercase tracking-wider">
+              OR {mode === 'login' ? 'Login' : 'Sign Up'} with Email
+            </span>
+            <div className="flex-grow border-t border-white/15" />
+          </div>
+
+          {/* Email ID & Password Form */}
+          <form onSubmit={handleEmailAuth} className="space-y-3.5">
+            {mode === 'register' && (
+              <div>
+                <label className="text-xs text-slate-300 block mb-1">Full Name</label>
+                <div className="relative">
+                  <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                  <input
+                    type="text"
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="e.g., Charan Pothula"
+                    className="w-full bg-slate-950/80 border border-slate-700 rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div>
+              <label className="text-xs text-slate-300 block mb-1">Email ID</label>
+              <div className="relative">
+                <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="student@college.edu or name@gmail.com"
+                  className="w-full bg-slate-950/80 border border-slate-700 rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="text-xs text-slate-300 block mb-1">Password</label>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Minimum 6 characters"
+                  className="w-full bg-slate-950/80 border border-slate-700 rounded-xl pl-10 pr-10 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-3 top-2.5 text-slate-400 hover:text-white cursor-pointer"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            {error && (
+              <div className="rounded-xl bg-rose-950/70 border border-rose-500/40 px-3 py-2 text-xs text-rose-200">
+                {error}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl bg-gradient-to-r from-indigo-600 to-sky-600 hover:from-indigo-500 hover:to-sky-500 disabled:opacity-50 text-white font-semibold text-sm shadow-lg shadow-indigo-500/25 transition cursor-pointer"
+            >
+              {loading ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <>
+                  <span>{mode === 'login' ? 'Login to PathForge' : 'Create Account & Start'}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </>
+              )}
+            </button>
+          </form>
+
           <p className="text-[11px] text-center text-slate-400">
-            Synced with PathForge AI Server &amp; Supabase
+            {mode === 'login' ? 'New to PathForge AI? ' : 'Already registered? '}
+            <button
+              type="button"
+              onClick={() => {
+                setMode(mode === 'login' ? 'register' : 'login');
+                setError('');
+              }}
+              className="text-sky-300 hover:underline font-medium cursor-pointer"
+            >
+              {mode === 'login' ? 'Create an account' : 'Login here'}
+            </button>
           </p>
         </div>
       </main>
 
       <footer className="relative z-10 px-6 py-3 text-center text-[11px] text-slate-400/90">
-        PathForge AI • Personal AI Career Companion
+        PathForge AI • Courses, Roadmaps, Internships &amp; Personal Career Agent
       </footer>
 
-      {/* Google Account Chooser Modal */}
+      {/* Google Account Sign-In Modal */}
       {showGoogleModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
           <div className="w-full max-w-md rounded-3xl bg-white text-slate-900 shadow-2xl overflow-hidden animate-rise">
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <GoogleLogo className="w-5 h-5" />
-                <span className="font-semibold text-sm text-slate-800">Sign in with Google</span>
+                <span className="font-semibold text-sm text-slate-800">Continue with Google</span>
               </div>
               <button
                 onClick={() => setShowGoogleModal(false)}
@@ -257,79 +383,54 @@ export default function LoginInterface({ onLoginSuccess }) {
               </button>
             </div>
 
-            <div className="p-6 space-y-5">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleGoogleContinue(googleName, googleEmail);
+              }}
+              className="p-6 space-y-4"
+            >
               <div>
-                <h3 className="text-lg font-bold text-slate-900">Choose a Google Account</h3>
-                <p className="text-xs text-slate-500 mt-0.5">to continue to PathForge AI</p>
+                <h3 className="text-lg font-bold text-slate-900">Sign in with your Google Account</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Your career progress, courses, and applications are saved to your account.
+                </p>
               </div>
 
-              {getBrowserSupabaseClient() && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const res = await signInWithSupabaseGoogle();
-                    if (!res.ok) setAuthError(res.reason || 'Supabase Google OAuth failed');
-                  }}
-                  className="w-full flex items-center justify-center gap-2.5 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition cursor-pointer"
-                >
-                  <GoogleLogo className="w-4 h-4" />
-                  Continue via Live Supabase Google OAuth
-                </button>
-              )}
-
-              <div className="divide-y divide-slate-200 rounded-2xl border border-slate-200 overflow-hidden">
-                {PRESET_GOOGLE_ACCOUNTS.map((acc) => (
-                  <button
-                    key={acc.email}
-                    type="button"
-                    onClick={() => completeGoogleLogin(acc.name, acc.email)}
-                    className="w-full flex items-center gap-3 px-4 py-3 hover:bg-slate-50 transition text-left cursor-pointer"
-                  >
-                    <div
-                      className={`w-9 h-9 rounded-full bg-gradient-to-br ${acc.color} text-white text-xs font-bold flex items-center justify-center shrink-0`}
-                    >
-                      {acc.initials}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm font-semibold text-slate-900 truncate">{acc.name}</div>
-                      <div className="text-xs text-slate-500 truncate">{acc.email}</div>
-                    </div>
-                    <ArrowRight className="w-4 h-4 text-slate-400" />
-                  </button>
-                ))}
-              </div>
-
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  completeGoogleLogin(customName, customEmail);
-                }}
-                className="space-y-3 pt-2 border-t border-slate-200"
-              >
-                <div className="text-xs font-semibold text-slate-700">Or sign in with your own Google email</div>
+              <div>
+                <label className="text-xs font-medium text-slate-700 block mb-1">Full Name</label>
                 <input
                   type="text"
-                  value={customName}
-                  onChange={(e) => setCustomName(e.target.value)}
-                  placeholder="Full Name (e.g., Charan Pothula)"
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs text-slate-900 focus:outline-none focus:border-indigo-500"
+                  required
+                  value={googleName}
+                  onChange={(e) => setGoogleName(e.target.value)}
+                  placeholder="e.g., Charan Pothula"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-indigo-500"
                 />
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-slate-700 block mb-1">Google Email ID</label>
                 <input
                   type="email"
-                  value={customEmail}
-                  onChange={(e) => setCustomEmail(e.target.value)}
-                  placeholder="your.name@gmail.com"
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs text-slate-900 focus:outline-none focus:border-indigo-500"
+                  required
+                  value={googleEmail}
+                  onChange={(e) => setGoogleEmail(e.target.value)}
+                  placeholder="name@gmail.com"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-indigo-500"
                 />
-                {authError && <p className="text-xs text-rose-600">{authError}</p>}
-                <button
-                  type="submit"
-                  className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition cursor-pointer"
-                >
-                  Continue with Google Account
-                </button>
-              </form>
-            </div>
+              </div>
+
+              {googleError && <p className="text-xs text-rose-600">{googleError}</p>}
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-sm font-semibold transition cursor-pointer"
+              >
+                {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Continue to PathForge AI'}
+              </button>
+            </form>
           </div>
         </div>
       )}

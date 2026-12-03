@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Briefcase,
   Compass,
+  FileText,
   LayoutDashboard,
   Rocket,
   Settings,
@@ -9,11 +11,9 @@ import {
   AlertCircle,
   Sparkles,
   LogOut,
-  Database,
   RefreshCw
 } from 'lucide-react';
-import { api, getSavedGeminiKey } from './api';
-import { getBrowserSupabaseClient } from './supabaseClient';
+import { api, getAuthToken, setAuthToken } from './api';
 import LoginInterface from './components/LoginInterface';
 import OnboardingExperience from './components/OnboardingExperience';
 import DiscoverView from './components/DiscoverView';
@@ -21,36 +21,32 @@ import OverviewHub from './components/OverviewHub';
 import RoadmapView from './components/RoadmapView';
 import UpskillView from './components/UpskillView';
 import ProjectsView from './components/ProjectsView';
+import OpportunitiesView from './components/OpportunitiesView';
+import IdentityView from './components/IdentityView';
 import FloatingRobotAgent from './components/FloatingRobotAgent';
 import ProfileModal from './components/ProfileModal';
 
 const ONBOARDED_KEY = 'pathforge_onboarded';
-const AUTH_KEY = 'pathforge_google_user';
 
 const TABS = [
   { id: 'discover', label: 'Choose Career', badge: 'Block 1', icon: Sparkles },
   { id: 'overview', label: 'Command Center', badge: 'Block 8', icon: LayoutDashboard },
   { id: 'roadmap', label: 'Career Roadmap', badge: 'Block 2', icon: Compass },
-  { id: 'upskill', label: 'Learn & Upskill', badge: 'Block 3', icon: Target },
-  { id: 'projects', label: 'Build & Showcase', badge: 'Block 4', icon: Rocket }
+  { id: 'upskill', label: 'Courses & Skills', badge: 'Block 3', icon: Target },
+  { id: 'projects', label: 'Build & GitHub', badge: 'Block 4', icon: Rocket },
+  { id: 'opportunities', label: 'Internships & Events', badge: 'Blocks 5/7', icon: Briefcase },
+  { id: 'identity', label: 'Resume & Interviews', badge: 'Block 6', icon: FileText }
 ];
 
 export default function App() {
   const [state, setState] = useState(null);
+  const [authUser, setAuthUser] = useState(null);
+  const [booting, setBooting] = useState(true);
   const [activeTab, setActiveTab] = useState('overview');
-  const [authUser, setAuthUser] = useState(() => {
-    try {
-      const saved = localStorage.getItem(AUTH_KEY);
-      return saved ? JSON.parse(saved) : null;
-    } catch {
-      return null;
-    }
-  });
   const [showOnboarding, setShowOnboarding] = useState(
     () => localStorage.getItem(ONBOARDED_KEY) !== '1'
   );
-  const [aiMode, setAiMode] = useState('demo');
-  const [storageMode, setStorageMode] = useState('local');
+  const [aiMode, setAiMode] = useState('engine');
   const [busyAction, setBusyAction] = useState(null);
   const [error, setError] = useState(null);
   const [showProfileModal, setShowProfileModal] = useState(false);
@@ -58,30 +54,24 @@ export default function App() {
   useEffect(() => {
     async function init() {
       try {
-        // Hydrate Google OAuth session from Supabase if user returned from OAuth redirect
-        const supa = getBrowserSupabaseClient();
-        if (supa) {
-          const { data } = await supa.auth.getSession();
-          const supaUser = data?.session?.user;
-          if (supaUser?.email) {
-            const name = supaUser.user_metadata?.full_name || supaUser.email.split('@')[0];
-            const initials = name
-              .split(/\s+/)
-              .slice(0, 2)
-              .map((p) => p[0]?.toUpperCase() || '')
-              .join('');
-            const googleUser = { name, email: supaUser.email, initials: initials || 'G', provider: 'supabase_google' };
-            localStorage.setItem(AUTH_KEY, JSON.stringify(googleUser));
-            setAuthUser(googleUser);
+        const health = await api.getHealth();
+        setAiMode(health.aiConfigured ? 'gemini' : 'engine');
+
+        const token = getAuthToken();
+        if (token) {
+          try {
+            const session = await api.me();
+            setAuthUser(session.user);
+            setState(session.state);
+          } catch {
+            setAuthToken('');
+            setAuthUser(null);
           }
         }
-
-        const [health, initialState] = await Promise.all([api.getHealth(), api.getState()]);
-        setAiMode(health.hasRequestGeminiKey || health.hasEnvGeminiKey ? 'gemini' : 'demo');
-        setStorageMode(initialState?._storageMode || health.storageMode || 'local');
-        setState(initialState);
       } catch (err) {
-        setError(err.message || 'Failed to connect to PathForge AI backend');
+        setError(err.message || 'Failed to connect to PathForge AI server');
+      } finally {
+        setBooting(false);
       }
     }
     init();
@@ -91,10 +81,24 @@ export default function App() {
     const next = typeof updater === 'function' ? updater(state) : updater;
     setState(next);
     try {
-      await api.saveState(next);
+      const saved = await api.saveState(next);
+      setState(saved);
     } catch (err) {
       setError(err.message);
     }
+  };
+
+  const handleAuthComplete = ({ token, user, state: initialState }) => {
+    setAuthToken(token);
+    setAuthUser(user);
+    setState(initialState);
+    setError(null);
+  };
+
+  const handleSignOut = () => {
+    setAuthToken('');
+    setAuthUser(null);
+    setState(null);
   };
 
   const handleToggleWeeklyDay = (dayId) => {
@@ -138,6 +142,30 @@ export default function App() {
       ...prev,
       resources: prev.resources.map((r) => (r.id === resId ? { ...r, completed: !r.completed } : r))
     }));
+  };
+
+  const handleEnrollCourse = async (id) => {
+    setBusyAction('course');
+    try {
+      const res = await api.enrollCourse(id);
+      setState(res.state);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleAdvanceCourse = async (id) => {
+    setBusyAction('course');
+    try {
+      const res = await api.advanceCourse(id);
+      setState(res.state);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusyAction(null);
+    }
   };
 
   const handleToggleChallenge = (chId) => {
@@ -185,13 +213,72 @@ export default function App() {
     }));
   };
 
+  const handleApplyOpportunity = async (id) => {
+    setBusyAction('opportunity');
+    try {
+      const res = await api.applyOpportunity(id);
+      setState(res.state);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleBookmarkOpportunity = async (id) => {
+    setBusyAction('opportunity');
+    try {
+      const res = await api.bookmarkOpportunity(id);
+      setState(res.state);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleUpdateOpportunityStatus = async (id, status) => {
+    setBusyAction('opportunity');
+    try {
+      const res = await api.updateOpportunityStatus(id, status);
+      setState(res.state);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleOptimizeResume = async (targetRoleTitle) => {
+    setBusyAction('resume');
+    try {
+      const res = await api.optimizeResume(targetRoleTitle);
+      setState(res.state);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleEvaluateInterview = async (payload) => {
+    setBusyAction('interview');
+    try {
+      const res = await api.evaluateInterview(payload);
+      setState(res.state);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   const handleSendChat = async (message) => {
     setBusyAction('chat');
     setError(null);
     try {
       const res = await api.sendAgentChat(message);
       setState(res.state);
-      if (res.mode) setAiMode(res.mode);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -230,7 +317,6 @@ export default function App() {
     try {
       const res = await api.assessCareerDiscovery(payload);
       setState(res.state);
-      if (res.mode) setAiMode(res.mode);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -256,7 +342,6 @@ export default function App() {
     try {
       const res = await api.regenerateWeeklyPlan();
       setState(res.state);
-      if (res.mode) setAiMode(res.mode);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -269,7 +354,6 @@ export default function App() {
     try {
       const res = await api.generateChallenge(skillName);
       setState(res.state);
-      if (res.mode) setAiMode(res.mode);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -282,7 +366,6 @@ export default function App() {
     try {
       const res = await api.generateProjectPlan(ideaPrompt);
       setState(res.state);
-      if (res.mode) setAiMode(res.mode);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -295,12 +378,9 @@ export default function App() {
       ...prev,
       profile: { ...prev.profile, ...form }
     }));
-    const health = await api.getHealth();
-    setAiMode(getSavedGeminiKey() || health.hasEnvGeminiKey ? 'gemini' : 'demo');
-    setStorageMode(health.storageMode || 'local');
   };
 
-  const handleResetDemo = async () => {
+  const handleResetWorkspace = async () => {
     const fresh = await api.resetState();
     setState(fresh);
   };
@@ -327,9 +407,10 @@ export default function App() {
         interestsNote
       });
       setState(res.state);
-      setStorageMode(res.state?._storageMode || storageMode);
-      if (res.mode) setAiMode(res.mode);
-      return { summary: res.summary, recommendations: res.recommendations || res.state?.discover?.recommendations };
+      return {
+        summary: res.summary,
+        recommendations: res.recommendations || res.state?.discover?.recommendations
+      };
     } catch (err) {
       setError(err.message);
       return null;
@@ -344,59 +425,29 @@ export default function App() {
     setActiveTab('overview');
   };
 
-  const handleGoogleLoginSuccess = async (user) => {
-    localStorage.setItem(AUTH_KEY, JSON.stringify(user));
-    setAuthUser(user);
-    try {
-      const fresh = await api.getState();
-      setStorageMode(fresh?._storageMode || 'local');
-      const merged = {
-        ...fresh,
-        profile: {
-          ...fresh.profile,
-          name: user.name || fresh.profile.name,
-          email: user.email || fresh.profile.email
-        }
-      };
-      const saved = await api.saveState(merged);
-      setState(saved);
-    } catch (err) {
-      setError(err.message);
-    }
-  };
-
-  const handleSignOut = async () => {
-    const supa = getBrowserSupabaseClient();
-    if (supa) {
-      await supa.auth.signOut().catch(() => {});
-    }
-    localStorage.removeItem(AUTH_KEY);
-    setAuthUser(null);
-  };
-
-  if (!state && !error) {
+  if (booting) {
     return (
       <div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-300 gap-2.5">
         <Loader2 className="w-5 h-5 animate-spin text-indigo-400" />
-        <span className="text-sm">Booting PathForge AI Career Companion...</span>
+        <span className="text-sm">Loading PathForge AI...</span>
       </div>
     );
   }
 
-  if (error && !state) {
+  if (error && !authUser && !state) {
     return (
       <div className="min-h-screen bg-slate-950 flex items-center justify-center p-6">
         <div className="max-w-md rounded-2xl bg-slate-900 border border-rose-500/40 p-5 text-center space-y-3">
           <AlertCircle className="w-8 h-8 text-rose-400 mx-auto" />
-          <h1 className="text-base font-semibold text-white">Backend Connection Error</h1>
+          <h1 className="text-base font-semibold text-white">Server Connection Error</h1>
           <p className="text-xs text-slate-400">{error}</p>
         </div>
       </div>
     );
   }
 
-  if (!authUser) {
-    return <LoginInterface onLoginSuccess={handleGoogleLoginSuccess} />;
+  if (!authUser || !state) {
+    return <LoginInterface onAuthComplete={handleAuthComplete} />;
   }
 
   if (showOnboarding) {
@@ -418,13 +469,11 @@ export default function App() {
           <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center shadow-md shadow-indigo-500/20">
             <Compass className="w-5 h-5 text-white" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="font-bold text-sm tracking-tight text-white">PathForge AI</span>
-              <span className="hidden sm:inline-block text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
-                Personal Career Companion
-              </span>
-            </div>
+          <div className="flex items-center gap-2">
+            <span className="font-bold text-sm tracking-tight text-white">PathForge AI</span>
+            <span className="hidden sm:inline-block text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
+              Personal Career Companion
+            </span>
           </div>
         </div>
 
@@ -446,23 +495,10 @@ export default function App() {
 
           <button
             onClick={() => setShowProfileModal(true)}
-            className={`hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-medium transition cursor-pointer ${
-              storageMode === 'supabase'
-                ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300'
-                : 'bg-slate-900 border-slate-700/80 text-slate-400 hover:text-slate-200'
-            }`}
-            title="Configure Supabase Cloud Sync"
-          >
-            <Database className="w-3.5 h-3.5" />
-            <span>{storageMode === 'supabase' ? 'Supabase Cloud' : 'Local Sync'}</span>
-          </button>
-
-          <button
-            onClick={() => setShowProfileModal(true)}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-xs text-slate-200 transition cursor-pointer"
           >
             <Settings className="w-3.5 h-3.5 text-slate-400" />
-            <span className="hidden sm:inline">{state.profile.name.split(' ')[0]} • Settings</span>
+            <span className="hidden sm:inline">{state.profile.name.split(' ')[0]} • Profile</span>
           </button>
 
           <button
@@ -471,17 +507,17 @@ export default function App() {
             title={`Signed in as ${authUser.email} — Sign Out`}
           >
             <span className="w-5 h-5 rounded-full bg-indigo-600 text-[10px] font-bold text-white flex items-center justify-center">
-              {authUser.initials || 'G'}
+              {authUser.initials || 'PF'}
             </span>
             <LogOut className="w-3.5 h-3.5" />
           </button>
         </div>
       </header>
 
-      {/* Main 3-Pane PathForge Workspace */}
+      {/* Main Workspace */}
       <div className="flex-1 flex overflow-hidden relative">
         {/* Left Navigation */}
-        <nav className="w-16 sm:w-60 border-r border-slate-800/80 bg-slate-950/80 p-2 sm:p-3 flex flex-col justify-between shrink-0">
+        <nav className="w-16 sm:w-64 border-r border-slate-800/80 bg-slate-950/80 p-2 sm:p-3 flex flex-col justify-between shrink-0">
           <div className="space-y-1.5">
             {TABS.map((tab) => {
               const Icon = tab.icon;
@@ -517,7 +553,7 @@ export default function App() {
           </div>
         </nav>
 
-        {/* Center Workspace */}
+        {/* Center Content */}
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 pb-24">
           <div className="max-w-5xl mx-auto">
             {activeTab === 'discover' && (
@@ -552,6 +588,8 @@ export default function App() {
                 busyAction={busyAction}
                 onUpdateSkillLevel={handleUpdateSkillLevel}
                 onToggleResource={handleToggleResource}
+                onEnrollCourse={handleEnrollCourse}
+                onAdvanceCourse={handleAdvanceCourse}
                 onToggleChallenge={handleToggleChallenge}
                 onGenerateChallenge={handleGenerateChallenge}
               />
@@ -567,9 +605,25 @@ export default function App() {
                 onToggleOpenSourceBookmark={handleToggleOpenSourceBookmark}
               />
             )}
+            {activeTab === 'opportunities' && (
+              <OpportunitiesView
+                state={state}
+                busyAction={busyAction}
+                onApplyOpportunity={handleApplyOpportunity}
+                onBookmarkOpportunity={handleBookmarkOpportunity}
+                onUpdateStatus={handleUpdateOpportunityStatus}
+              />
+            )}
+            {activeTab === 'identity' && (
+              <IdentityView
+                state={state}
+                busyAction={busyAction}
+                onOptimizeResume={handleOptimizeResume}
+                onEvaluateInterview={handleEvaluateInterview}
+              />
+            )}
           </div>
         </main>
-
       </div>
 
       {/* Tiny Animated Floating Robot Agent (Bottom-Right Corner with Cursor-Tracking Eyes) */}
@@ -584,10 +638,9 @@ export default function App() {
       {showProfileModal && (
         <ProfileModal
           profile={state.profile}
-          storageMode={storageMode}
           onClose={() => setShowProfileModal(false)}
           onSaveProfile={handleSaveProfile}
-          onResetDemo={handleResetDemo}
+          onResetWorkspace={handleResetWorkspace}
         />
       )}
     </div>

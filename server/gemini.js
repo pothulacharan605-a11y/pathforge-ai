@@ -1,10 +1,6 @@
 const GEMINI_MODEL = 'gemini-2.5-flash';
 
-export function resolveApiKey(req) {
-  const headerKey = req.headers['x-gemini-api-key'];
-  if (typeof headerKey === 'string' && headerKey.trim().length > 10) {
-    return headerKey.trim();
-  }
+export function resolveApiKey() {
   if (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length > 10) {
     return process.env.GEMINI_API_KEY.trim();
   }
@@ -961,5 +957,94 @@ Return strict JSON:
     skills,
     project,
     weeklyPlan
+  };
+}
+
+export async function evaluateMockInterviewAnswer({ apiKey, state, role, question, answer }) {
+  const systemInstruction = `You are a senior engineering interviewer giving constructive, actionable feedback on a student's interview answer.
+Target Role: ${role}.
+Return strict JSON:
+{
+  "score": number (0 to 100),
+  "strengths": ["string", "string"],
+  "improvements": ["string", "string"],
+  "followUpQuestion": "One realistic follow-up question"
+}`;
+
+  const prompt = `Question: "${question}"
+Student answer: "${answer}"
+Student background: ${state.profile.year}, skills: ${state.skills.map((s) => `${s.name}(${s.current}%)`).join(', ')}`;
+
+  if (apiKey) {
+    try {
+      const parsed = await callGemini({ apiKey, systemInstruction, prompt, jsonMode: true });
+      return { mode: 'gemini', ...parsed };
+    } catch (err) {
+      console.warn('Interview evaluation fallback:', err.message);
+    }
+  }
+
+  const wordCount = String(answer || '').trim().split(/\s+/).filter(Boolean).length;
+  const hasMetrics = /\d+%|\d+ms|\d+ users|\d+x/i.test(answer);
+  const hasTech = /api|sql|postgres|react|node|cache|test|error|gemini|schema/i.test(answer);
+  const score = Math.min(96, Math.max(48, 52 + Math.min(20, Math.round(wordCount / 3)) + (hasMetrics ? 12 : 0) + (hasTech ? 12 : 0)));
+
+  return {
+    mode: 'engine',
+    score,
+    strengths: [
+      hasTech ? 'Good concrete reference to technical components and architecture.' : 'Clear narrative flow explaining what you worked on.',
+      wordCount >= 35 ? 'Provided solid context rather than a one-line answer.' : 'Concise framing of the core scenario.'
+    ],
+    improvements: [
+      hasMetrics ? 'Keep highlighting concrete metrics and trade-offs.' : 'Add 1–2 quantifiable outcomes (e.g., latency reduced by X%, handled N items, or error rate drop).',
+      'Explicitly state one edge case or failure mode and how you tested/recovered from it.'
+    ],
+    followUpQuestion: `If traffic or dataset size grew 10x on that project, what single bottleneck would break first and how would you redesign it?`
+  };
+}
+
+export async function optimizeResumeForRole({ apiKey, state, targetRoleTitle }) {
+  const roleTitle = targetRoleTitle || state.profile.targetRole;
+  const topProjects = state.projects.slice(0, 2).map((p) => `${p.title}: ${p.resumeBullet}`);
+  const topSkills = [...state.skills].sort((a, b) => b.current - a.current).map((s) => `${s.name} (${s.current}%)`);
+
+  const systemInstruction = `You are a technical career coach optimizing a student's resume summary and ATS bullet tips for "${roleTitle}".
+Return strict JSON:
+{
+  "atsScore": number (60 to 98),
+  "headline": "Crisp 1-line resume headline",
+  "summary": "2-3 sentence tailored professional summary",
+  "suggestions": ["Bullet 1", "Bullet 2", "Bullet 3"]
+}`;
+
+  const prompt = `Student: ${state.profile.name}, ${state.profile.year}, ${state.profile.major}.
+Skills: ${topSkills.join(', ')}.
+Projects: ${topProjects.join(' | ')}`;
+
+  if (apiKey) {
+    try {
+      const parsed = await callGemini({ apiKey, systemInstruction, prompt, jsonMode: true });
+      return { mode: 'gemini', ...parsed };
+    } catch (err) {
+      console.warn('Resume optimization fallback:', err.message);
+    }
+  }
+
+  const avgTop = Math.round(
+    [...state.skills].sort((a, b) => b.current - a.current).slice(0, 4).reduce((a, s) => a + s.current, 0) / 4
+  );
+  const atsScore = Math.min(95, Math.max(68, avgTop + 18));
+
+  return {
+    mode: 'engine',
+    atsScore,
+    headline: `${roleTitle} Candidate | ${state.skills.slice(0, 3).map((s) => s.name).join(' • ')}`,
+    summary: `${state.profile.year} (${state.profile.major}) building production-ready applications in ${state.skills.slice(0, 3).map((s) => s.name).join(', ')}. Demonstrated execution through ${state.projects[0]?.title || 'deployed portfolio projects'} and structured problem-solving.`,
+    suggestions: [
+      `Move "${state.projects[0]?.title || 'your flagship project'}" to the top under Projects with its live URL and quantified bullet.`,
+      `Close your remaining gap in ${[...state.skills].sort((a, b) => (b.target - b.current) - (a.target - a.current))[0]?.name || 'core skills'} to raise role alignment for ${roleTitle}.`,
+      `Include verified course completions and GitHub pull requests to stand out to ${roleTitle} recruiters.`
+    ]
   };
 }

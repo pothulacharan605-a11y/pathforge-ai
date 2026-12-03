@@ -171,9 +171,14 @@ export function createInitialState() {
         provider: 'pgexercises.com',
         skillId: 'sk-sql',
         duration: '4 hrs',
-        format: 'Interactive Practice',
+        format: 'Interactive Course',
         url: 'https://pgexercises.com/',
         reason: 'Closes your highest-priority backend data gap before building your flagship project.',
+        enrolled: true,
+        lessonsTotal: 6,
+        lessonsCompleted: 3,
+        progressPct: 50,
+        certificateId: null,
         completed: false
       },
       {
@@ -182,9 +187,14 @@ export function createInitialState() {
         provider: 'Google AI for Developers',
         skillId: 'sk-ai',
         duration: '3 hrs',
-        format: 'Docs + Lab',
+        format: 'Hands-on Lab',
         url: 'https://ai.google.dev/gemini-api/docs',
         reason: 'Directly unlocks JSON-schema agent responses for your AI Systems project.',
+        enrolled: false,
+        lessonsTotal: 4,
+        lessonsCompleted: 0,
+        progressPct: 0,
+        certificateId: null,
         completed: false
       },
       {
@@ -193,9 +203,14 @@ export function createInitialState() {
         provider: 'DeepLearning.AI / Open Guide',
         skillId: 'sk-rag',
         duration: '5 hrs',
-        format: 'Hands-on Course',
+        format: 'Guided Course',
         url: 'https://www.deeplearning.ai/short-courses/',
         reason: 'Teaches chunking, hybrid retrieval, and citation grounding from first principles.',
+        enrolled: false,
+        lessonsTotal: 5,
+        lessonsCompleted: 0,
+        progressPct: 0,
+        certificateId: null,
         completed: false
       },
       {
@@ -204,9 +219,14 @@ export function createInitialState() {
         provider: 'NeetCode',
         skillId: 'sk-dsa',
         duration: '35 mins/day',
-        format: 'Coding Practice',
+        format: 'Coding Track',
         url: 'https://neetcode.io/roadmap',
         reason: 'Keeps internship online assessments steady alongside project building.',
+        enrolled: true,
+        lessonsTotal: 5,
+        lessonsCompleted: 5,
+        progressPct: 100,
+        certificateId: 'PF-CERT-DSA101',
         completed: true
       }
     ],
@@ -720,6 +740,114 @@ export function createInitialState() {
           }
         ]
       }
-    }
+    },
+    opportunities: [
+      {
+        id: 'opp-1',
+        type: 'Internship',
+        title: 'Full-Stack & AI Product Engineering Intern',
+        company: 'Kinetix Labs',
+        location: 'Remote / Bengaluru',
+        compensation: '₹25,000 / month + PPO',
+        deadline: '2026-12-28',
+        eligibility: '2nd / 3rd Year B.Tech, BCA, B.Sc CS',
+        requiredSkills: ['TypeScript & React', 'Node.js & REST APIs', 'PostgreSQL & SQL'],
+        matchScore: 88,
+        bookmarked: true,
+        applicationStatus: 'not_applied',
+        appliedAt: null,
+        notes: 'Strong React + Node fit; finish SQL gap drill before technical round.'
+      },
+      {
+        id: 'opp-2',
+        type: 'Hackathon',
+        title: 'BuildWithAI National Student Buildathon',
+        company: 'Google Developer Groups & Partners',
+        location: 'Online + Bengaluru Finale',
+        compensation: '₹3,00,000 Prize Pool + Cloud Credits',
+        deadline: '2026-12-20',
+        eligibility: 'Open to Class 11–12 & College Students (Teams 1–4)',
+        requiredSkills: ['Gemini API & Structured Prompting', 'TypeScript & React'],
+        matchScore: 94,
+        bookmarked: true,
+        applicationStatus: 'applied',
+        appliedAt: '2026-12-01T10:00:00.000Z',
+        notes: 'Submit CampusPulse AI or PathForge prototype.'
+      },
+      {
+        id: 'opp-3',
+        type: 'Internship',
+        title: 'Backend & Data Engineering Intern',
+        company: 'FinStack Cloud',
+        location: 'Hyderabad (Hybrid)',
+        compensation: '₹30,000 / month',
+        deadline: '2027-01-10',
+        eligibility: '2nd / 3rd Year Undergrads • Strong SQL & APIs',
+        requiredSkills: ['PostgreSQL & SQL', 'Node.js & REST APIs', 'DSA & Problem Solving'],
+        matchScore: 76,
+        bookmarked: false,
+        applicationStatus: 'not_applied',
+        appliedAt: null,
+        notes: 'Boost PostgreSQL & SQL above 65% to maximize shortlist odds.'
+      },
+      {
+        id: 'opp-4',
+        type: 'Fellowship',
+        title: 'Open-Source Summer Contributor Fellowship',
+        company: 'FOSS India Foundation',
+        location: 'Remote',
+        compensation: '₹40,000 Grant + Mentorship',
+        deadline: '2027-01-18',
+        eligibility: 'Students with 2+ merged Open-Source PRs',
+        requiredSkills: ['Git, Testing & Open Source', 'TypeScript & React'],
+        matchScore: 82,
+        bookmarked: false,
+        applicationStatus: 'not_applied',
+        appliedAt: null,
+        notes: 'Complete 2 PRs from Block 4 Open-Source tab before applying.'
+      },
+      {
+        id: 'opp-5',
+        type: 'Scholarship',
+        title: 'Young Innovators STEM & AI Scholarship',
+        company: 'FutureFounders Trust',
+        location: 'Pan-India',
+        compensation: '₹50,000 Tuition + Laptop Grant',
+        deadline: '2027-01-05',
+        eligibility: 'Class 10, Intermediate & 1st–2nd Year College Students',
+        requiredSkills: ['Project Portfolio', 'Problem Solving'],
+        matchScore: 91,
+        bookmarked: false,
+        applicationStatus: 'not_applied',
+        appliedAt: null,
+        notes: 'Requires 1 working student project + career statement.'
+      }
+    ],
+    resume: {
+      headline: 'Aspiring AI Systems & Full-Stack Engineer | Building Citation-Grounded Web Apps',
+      summary: 'Hands-on computer science student focused on TypeScript, React, Node.js, PostgreSQL, and Gemini structured AI workflows. Passionate about shipping practical student tools and open-source contributions.',
+      education: 'B.Tech in Computer Science & Engineering (2024–2028)',
+      githubUrl: 'https://github.com/student-builder',
+      linkedinUrl: 'https://linkedin.com/in/student-builder',
+      portfolioUrl: 'https://pathforge-portfolio.vercel.app',
+      atsScore: 78,
+      lastTailoredFor: 'Full-Stack & AI Product Engineering Intern',
+      tailoredSuggestions: [
+        'Quantify CampusPulse AI impact (~40% faster exam revision, 120+ peer PDFs indexed).',
+        'Highlight PostgreSQL indexing & schema design once Milestone 2 is checked off.',
+        'Include live demo link and GitHub PR count at the top of your Projects section.'
+      ]
+    },
+    mockInterviews: [
+      {
+        id: 'mi-1',
+        role: 'Full-Stack & AI Product Engineering Intern',
+        question: 'Walk me through a project where you connected a frontend, database, and AI model—what broke and how did you handle reliability?',
+        userAnswer: '',
+        feedback: null,
+        score: null,
+        createdAt: new Date().toISOString()
+      }
+    ]
   };
 }

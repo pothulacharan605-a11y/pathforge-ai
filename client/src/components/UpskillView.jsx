@@ -9,7 +9,9 @@ import {
   Loader2,
   Plus,
   Sparkles,
-  Target
+  Target,
+  Award,
+  PlayCircle
 } from 'lucide-react';
 
 export default function UpskillView({
@@ -17,6 +19,8 @@ export default function UpskillView({
   busyAction,
   onUpdateSkillLevel,
   onToggleResource,
+  onEnrollCourse,
+  onAdvanceCourse,
   onToggleChallenge,
   onGenerateChallenge
 }) {
@@ -120,55 +124,114 @@ export default function UpskillView({
         </div>
       </div>
 
-      {/* Curated Resources */}
+      {/* Enrolled Courses & High-Signal Tracks */}
       <div className="rounded-2xl bg-slate-900/90 border border-slate-800 p-4 space-y-3">
-        <h2 className="text-sm font-semibold text-white flex items-center gap-2">
-          <BookOpen className="w-4 h-4 text-indigo-400" />
-          Curated Courses &amp; High-Signal Resources
-        </h2>
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-white flex items-center gap-2">
+            <BookOpen className="w-4 h-4 text-indigo-400" />
+            Courses, Labs &amp; Verified Certificates
+          </h2>
+          <span className="text-[11px] text-slate-400">
+            {state.resources.filter((r) => r.enrolled).length} Enrolled • {state.resources.filter((r) => r.certificateId).length} Certificates Earned
+          </span>
+        </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {state.resources.map((res) => (
-            <div
-              key={res.id}
-              className={`rounded-xl p-3.5 border transition flex flex-col justify-between gap-2.5 ${
-                res.completed
-                  ? 'bg-emerald-950/20 border-emerald-500/30'
-                  : 'bg-slate-950/50 border-slate-800'
-              }`}
-            >
-              <div className="flex items-start gap-3">
-                <button
-                  onClick={() => onToggleResource(res.id)}
-                  className="mt-0.5 shrink-0 cursor-pointer"
-                >
-                  {res.completed ? (
-                    <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-                  ) : (
-                    <Circle className="w-5 h-5 text-slate-500 hover:text-emerald-400" />
+          {state.resources.map((res) => {
+            const pct = res.progressPct ?? (res.completed ? 100 : 0);
+            const totalLessons = res.lessonsTotal || 5;
+            const doneLessons = res.lessonsCompleted ?? (res.completed ? totalLessons : 0);
+            return (
+              <div
+                key={res.id}
+                className={`rounded-xl p-4 border transition flex flex-col justify-between gap-3 ${
+                  res.completed
+                    ? 'bg-emerald-950/20 border-emerald-500/35'
+                    : 'bg-slate-950/50 border-slate-800'
+                }`}
+              >
+                <div className="space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start gap-2.5">
+                      <button
+                        onClick={() => onToggleResource(res.id)}
+                        className="mt-0.5 shrink-0 cursor-pointer"
+                      >
+                        {res.completed ? (
+                          <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+                        ) : (
+                          <Circle className="w-5 h-5 text-slate-500 hover:text-emerald-400" />
+                        )}
+                      </button>
+                      <div>
+                        <div className="text-sm font-semibold text-white">{res.title}</div>
+                        <div className="text-[11px] text-slate-400 mt-0.5">
+                          {res.provider} • {res.format} • {res.duration}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-xs text-slate-300 leading-relaxed pl-7">{res.reason}</p>
+
+                  {res.enrolled && (
+                    <div className="pl-7 space-y-1">
+                      <div className="flex justify-between text-[11px] text-slate-400">
+                        <span>Lessons: {doneLessons}/{totalLessons}</span>
+                        <span className="text-indigo-300 font-semibold">{pct}%</span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+                        <div
+                          className="h-full bg-gradient-to-r from-indigo-500 to-emerald-500 rounded-full transition-all"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
                   )}
-                </button>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold text-white">{res.title}</span>
+
+                  {res.certificateId && (
+                    <div className="ml-7 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/30 text-[11px] font-semibold text-amber-300">
+                      <Award className="w-3.5 h-3.5" />
+                      Certificate: {res.certificateId}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/80 pl-7">
+                  <div className="flex items-center gap-2">
+                    {!res.enrolled ? (
+                      <button
+                        type="button"
+                        onClick={() => onEnrollCourse(res.id)}
+                        disabled={Boolean(busyAction)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition cursor-pointer"
+                      >
+                        <PlayCircle className="w-3.5 h-3.5" />
+                        Enroll Free
+                      </button>
+                    ) : !res.completed ? (
+                      <button
+                        type="button"
+                        onClick={() => onAdvanceCourse(res.id)}
+                        disabled={Boolean(busyAction)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition cursor-pointer"
+                      >
+                        + Complete Lesson
+                      </button>
+                    ) : (
+                      <span className="text-xs font-semibold text-emerald-400">Completed</span>
+                    )}
                   </div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">
-                    {res.provider} • {res.format} • {res.duration}
-                  </div>
-                  <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">{res.reason}</p>
+                  <a
+                    href={res.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-indigo-300 hover:text-indigo-200"
+                  >
+                    Open <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
                 </div>
               </div>
-              <div className="flex justify-end">
-                <a
-                  href={res.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-xs font-medium text-indigo-300 hover:text-indigo-200"
-                >
-                  Open Resource <ExternalLink className="w-3.5 h-3.5" />
-                </a>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 

@@ -176,7 +176,7 @@ export default function FloatingRobotAgent({
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-400">
-                  {aiMode === 'gemini' ? 'Live Gemini 2.5 Flash' : 'Smart Demo AI'}
+                  {aiMode === 'gemini' ? 'Gemini AI Connected' : 'PathForge AI Engine'}
                 </p>
               </div>
             </div>
@@ -255,7 +255,7 @@ export default function FloatingRobotAgent({
                     </span>
                     {msg.mode && (
                       <span className="text-[10px] text-slate-500">
-                        {msg.mode === 'gemini' ? 'Gemini' : 'Demo'}
+                        {msg.mode === 'gemini' ? 'Gemini' : 'PathForge'}
                       </span>
                     )}
                   </div>

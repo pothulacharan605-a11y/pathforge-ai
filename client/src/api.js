@@ -1,41 +1,22 @@
-import { getSavedSupabaseConfig } from './supabaseClient';
+const TOKEN_STORAGE = 'pathforge_token';
 
-const GEMINI_KEY_STORAGE = 'pathforge_gemini_key';
-const AUTH_KEY = 'pathforge_google_user';
-
-export function getSavedGeminiKey() {
-  return localStorage.getItem(GEMINI_KEY_STORAGE) || '';
+export function getAuthToken() {
+  return localStorage.getItem(TOKEN_STORAGE) || '';
 }
 
-export function setSavedGeminiKey(key) {
-  if (key && key.trim()) {
-    localStorage.setItem(GEMINI_KEY_STORAGE, key.trim());
+export function setAuthToken(token) {
+  if (token) {
+    localStorage.setItem(TOKEN_STORAGE, token);
   } else {
-    localStorage.removeItem(GEMINI_KEY_STORAGE);
-  }
-}
-
-function getStudentEmailHeader() {
-  try {
-    const raw = localStorage.getItem(AUTH_KEY);
-    const parsed = raw ? JSON.parse(raw) : null;
-    return parsed?.email || '';
-  } catch {
-    return '';
+    localStorage.removeItem(TOKEN_STORAGE);
   }
 }
 
 async function request(path, options = {}) {
-  const apiKey = getSavedGeminiKey();
-  const supa = getSavedSupabaseConfig();
-  const studentEmail = getStudentEmailHeader();
-
+  const token = getAuthToken();
   const headers = {
     'Content-Type': 'application/json',
-    ...(apiKey ? { 'x-gemini-api-key': apiKey } : {}),
-    ...(supa.url ? { 'x-supabase-url': supa.url } : {}),
-    ...(supa.key ? { 'x-supabase-key': supa.key } : {}),
-    ...(studentEmail ? { 'x-student-email': studentEmail } : {}),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...(options.headers || {})
   };
 
@@ -49,12 +30,30 @@ async function request(path, options = {}) {
 
 export const api = {
   getHealth: () => request('/api/health'),
-  testSupabase: () => request('/api/supabase/test', { method: 'POST' }),
+  register: (payload) => request('/api/auth/register', { method: 'POST', body: JSON.stringify(payload) }),
+  login: (payload) => request('/api/auth/login', { method: 'POST', body: JSON.stringify(payload) }),
+  googleAuth: (payload) => request('/api/auth/google', { method: 'POST', body: JSON.stringify(payload) }),
+  me: () => request('/api/auth/me'),
+
   getState: () => request('/api/state'),
   saveState: (state) => request('/api/state', { method: 'PUT', body: JSON.stringify(state) }),
   resetState: () => request('/api/state/reset', { method: 'POST' }),
+
   proposeTrackSwitch: (trackId) =>
     request('/api/roadmap/propose-switch', { method: 'POST', body: JSON.stringify({ trackId }) }),
+  enrollCourse: (id) => request(`/api/courses/${id}/enroll`, { method: 'POST' }),
+  advanceCourse: (id) => request(`/api/courses/${id}/progress`, { method: 'POST' }),
+
+  applyOpportunity: (id) => request(`/api/opportunities/${id}/apply`, { method: 'POST' }),
+  bookmarkOpportunity: (id) => request(`/api/opportunities/${id}/bookmark`, { method: 'POST' }),
+  updateOpportunityStatus: (id, status) =>
+    request(`/api/opportunities/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+
+  optimizeResume: (targetRoleTitle) =>
+    request('/api/resume/optimize', { method: 'POST', body: JSON.stringify({ targetRoleTitle }) }),
+  evaluateInterview: (payload) =>
+    request('/api/interview/evaluate', { method: 'POST', body: JSON.stringify(payload) }),
+
   resolveDecision: (id, decision) =>
     request(`/api/agent/decisions/${id}/resolve`, { method: 'POST', body: JSON.stringify({ decision }) }),
   sendAgentChat: (message) =>
@@ -65,6 +64,7 @@ export const api = {
     request('/api/agent/challenge', { method: 'POST', body: JSON.stringify({ skillName }) }),
   generateProjectPlan: (ideaPrompt) =>
     request('/api/agent/project-plan', { method: 'POST', body: JSON.stringify({ ideaPrompt }) }),
+
   assessCareerDiscovery: (payload) =>
     request('/api/discover/assess', { method: 'POST', body: JSON.stringify(payload) }),
   generatePath: (payload) =>

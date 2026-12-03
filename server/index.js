@@ -11,16 +11,23 @@ import {
   generateSkillChallenge,
   generateProjectBlueprint,
   generateCareerDiscovery,
-  generateTailoredCareerOS
+  generateTailoredCareerOS,
+  evaluateMockInterviewAnswer,
+  optimizeResumeForRole
 } from './gemini.js';
 import {
-  resolveSupabaseConfig,
-  loadStudentState,
-  saveStudentState,
-  resetStudentState,
-  logCareerAssessment,
-  testSupabaseConnection
-} from './supabase.js';
+  hashPassword,
+  verifyPassword,
+  createSessionToken,
+  verifySessionToken,
+  findUserByEmail,
+  createOrUpdateUser,
+  loadWorkspace,
+  saveWorkspace,
+  recordAssessment,
+  isSupabaseConfiguredOnBackend
+} from './db.js';
+import { createInitialState } from './seedData.js';
 
 dotenv.config();
 
@@ -65,58 +72,200 @@ function applyDecisionAction(state, decision) {
   }
 }
 
+function getBearerUser(req) {
+  const auth = req.headers.authorization || '';
+  if (!auth.startsWith('Bearer ')) return null;
+  const token = auth.slice(7).trim();
+  return verifySessionToken(token);
+}
+
+function requireAuth(req, res, next) {
+  const user = getBearerUser(req);
+  if (!user) {
+    return res.status(401).json({ error: 'Authentication required. Please sign in.' });
+  }
+  req.user = user;
+  next();
+}
+
+function makeInitials(name) {
+  return String(name || 'PF')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() || '')
+    .join('') || 'PF';
+}
+
 const app = express();
 const PORT = Number(process.env.PORT) || 3001;
 
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));
 
-app.get('/api/health', async (req, res) => {
-  const supaCfg = resolveSupabaseConfig(req);
-  const supaTest = supaCfg ? await testSupabaseConnection(req) : { connected: false };
+// Health check
+app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
-    hasEnvGeminiKey: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length > 10),
-    hasRequestGeminiKey: Boolean(resolveApiKey(req)),
-    hasSupabaseConfig: Boolean(supaCfg),
-    supabaseConnected: Boolean(supaTest.connected),
-    storageMode: supaTest.connected ? 'supabase' : 'local'
+    database: isSupabaseConfiguredOnBackend() ? 'supabase' : 'persistent-db',
+    aiConfigured: Boolean(resolveApiKey())
   });
 });
 
-app.post('/api/supabase/test', async (req, res) => {
-  const result = await testSupabaseConnection(req);
-  res.json(result);
+// Authentication Routes
+app.post('/api/auth/register', async (req, res) => {
+  const { name, email, password } = req.body || {};
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanName = String(name || '').trim();
+
+  if (!cleanName || cleanName.length < 2) {
+    return res.status(400).json({ error: 'Please enter your full name (at least 2 characters).' });
+  }
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    return res.status(400).json({ error: 'Please enter a valid email address.' });
+  }
+  if (!password || String(password).length < 6) {
+    return res.status(400).json({ error: 'Password must be at least 6 characters long.' });
+  }
+
+  const existing = await findUserByEmail(cleanEmail);
+  if (existing && existing.password_hash) {
+    return res.status(409).json({ error: 'An account with this email already exists. Please log in.' });
+  }
+
+  const user = await createOrUpdateUser({
+    email: cleanEmail,
+    fullName: cleanName,
+    passwordHash: hashPassword(String(password)),
+    authProvider: 'email'
+  });
+
+  const token = createSessionToken(user);
+  const workspace = await loadWorkspace(user.email, user.full_name);
+
+  res.status(201).json({
+    token,
+    user: {
+      name: user.full_name,
+      email: user.email,
+      initials: makeInitials(user.full_name),
+      provider: user.auth_provider
+    },
+    state: workspace
+  });
 });
 
-app.get('/api/state', async (req, res) => {
-  const { state, storageMode } = await loadStudentState(req);
-  res.json({ ...state, _storageMode: storageMode });
+app.post('/api/auth/login', async (req, res) => {
+  const { email, password } = req.body || {};
+  const cleanEmail = String(email || '').trim().toLowerCase();
+
+  if (!cleanEmail || !password) {
+    return res.status(400).json({ error: 'Email ID and password are required.' });
+  }
+
+  const user = await findUserByEmail(cleanEmail);
+  if (!user) {
+    return res.status(401).json({ error: 'Invalid email ID or password.' });
+  }
+  if (!user.password_hash) {
+    return res.status(400).json({ error: 'This account uses Google Sign-In. Please click "Continue with Google".' });
+  }
+  if (!verifyPassword(String(password), user.password_hash)) {
+    return res.status(401).json({ error: 'Invalid email ID or password.' });
+  }
+
+  const token = createSessionToken(user);
+  const workspace = await loadWorkspace(user.email, user.full_name);
+
+  res.json({
+    token,
+    user: {
+      name: user.full_name,
+      email: user.email,
+      initials: makeInitials(user.full_name),
+      provider: user.auth_provider
+    },
+    state: workspace
+  });
 });
 
-app.put('/api/state', async (req, res) => {
+app.post('/api/auth/google', async (req, res) => {
+  const { email, name } = req.body || {};
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanName = String(name || cleanEmail.split('@')[0] || 'Student').trim();
+
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    return res.status(400).json({ error: 'Valid Google email is required.' });
+  }
+
+  const existing = await findUserByEmail(cleanEmail);
+  const user = await createOrUpdateUser({
+    email: cleanEmail,
+    fullName: existing?.full_name || cleanName,
+    passwordHash: existing?.password_hash || null,
+    authProvider: existing?.auth_provider || 'google'
+  });
+
+  const token = createSessionToken(user);
+  const workspace = await loadWorkspace(user.email, user.full_name);
+
+  res.json({
+    token,
+    user: {
+      name: user.full_name,
+      email: user.email,
+      initials: makeInitials(user.full_name),
+      provider: 'google'
+    },
+    state: workspace
+  });
+});
+
+app.get('/api/auth/me', requireAuth, async (req, res) => {
+  const workspace = await loadWorkspace(req.user.email, req.user.name);
+  res.json({
+    user: {
+      name: req.user.name,
+      email: req.user.email,
+      initials: makeInitials(req.user.name),
+      provider: req.user.provider || 'email'
+    },
+    state: workspace
+  });
+});
+
+// Workspace State Routes
+app.get('/api/state', requireAuth, async (req, res) => {
+  const state = await loadWorkspace(req.user.email, req.user.name);
+  res.json(state);
+});
+
+app.put('/api/state', requireAuth, async (req, res) => {
   const nextState = { ...req.body };
-  delete nextState._storageMode;
   if (!nextState || typeof nextState !== 'object' || !nextState.profile) {
     return res.status(400).json({ error: 'Invalid student state payload' });
   }
-  const { state, storageMode } = await saveStudentState(req, nextState);
-  res.json({ ...state, _storageMode: storageMode });
+  const saved = await saveWorkspace(req.user.email, nextState);
+  res.json(saved);
 });
 
-app.post('/api/state/reset', async (req, res) => {
-  const { state, storageMode } = await resetStudentState(req);
-  res.json({ ...state, _storageMode: storageMode });
+app.post('/api/state/reset', requireAuth, async (req, res) => {
+  const fresh = createInitialState();
+  fresh.profile.email = req.user.email;
+  fresh.profile.name = req.user.name || fresh.profile.name;
+  const saved = await saveWorkspace(req.user.email, fresh);
+  res.json(saved);
 });
 
-app.post('/api/roadmap/propose-switch', async (req, res) => {
+// Block 2: Roadmap
+app.post('/api/roadmap/propose-switch', requireAuth, async (req, res) => {
   const { trackId } = req.body || {};
-  const { state, storageMode } = await loadStudentState(req);
+  const state = await loadWorkspace(req.user.email, req.user.name);
   const track = state.roadmap.tracks.find((t) => t.id === trackId);
   if (!track) return res.status(404).json({ error: 'Track not found' });
 
   if (track.id === state.roadmap.activeTrackId) {
-    return res.json({ state: { ...state, _storageMode: storageMode }, message: 'Already on this track' });
+    return res.json({ state, message: 'Already on this track' });
   }
 
   const existing = state.pendingDecisions.find(
@@ -127,7 +276,7 @@ app.post('/api/roadmap/propose-switch', async (req, res) => {
       id: `dec-${Date.now()}`,
       title: `Switch active career roadmap to "${track.title}"?`,
       source: 'Roadmap Pathway Explorer (Block 2)',
-      reason: `You selected ${track.title} (${track.fitScore}% fit). Compass keeps your completed core skills and asks your confirmation before rewriting your target milestones.`,
+      reason: `You selected ${track.title} (${track.fitScore}% fit). PathForge keeps your completed core skills and asks your confirmation before rewriting your target milestones.`,
       impactSummary: [
         `Sets active roadmap track to ${track.title}`,
         `Updates target role to "${track.title} Intern"`,
@@ -138,19 +287,146 @@ app.post('/api/roadmap/propose-switch', async (req, res) => {
       status: 'pending',
       createdAt: new Date().toISOString()
     });
-    const saved = await saveStudentState(req, state);
-    return res.json({ state: { ...saved.state, _storageMode: saved.storageMode } });
+    await saveWorkspace(req.user.email, state);
   }
-  res.json({ state: { ...state, _storageMode: storageMode } });
+  res.json({ state });
 });
 
-app.post('/api/agent/decisions/:id/resolve', async (req, res) => {
+// Block 3: Courses Enrollment & Lesson Progress
+app.post('/api/courses/:id/enroll', requireAuth, async (req, res) => {
+  const state = await loadWorkspace(req.user.email, req.user.name);
+  state.resources = state.resources.map((r) =>
+    r.id === req.params.id ? { ...r, enrolled: true } : r
+  );
+  await saveWorkspace(req.user.email, state);
+  res.json({ state });
+});
+
+app.post('/api/courses/:id/progress', requireAuth, async (req, res) => {
+  const state = await loadWorkspace(req.user.email, req.user.name);
+  state.resources = state.resources.map((r) => {
+    if (r.id !== req.params.id) return r;
+    const total = r.lessonsTotal || 5;
+    const nextDone = Math.min(total, (r.lessonsCompleted || 0) + 1);
+    const pct = Math.round((nextDone / total) * 100);
+    const completed = pct >= 100;
+    const certId = completed && !r.certificateId ? `PF-${r.id.toUpperCase()}-${Date.now().toString().slice(-5)}` : r.certificateId;
+    return {
+      ...r,
+      enrolled: true,
+      lessonsTotal: total,
+      lessonsCompleted: nextDone,
+      progressPct: pct,
+      completed,
+      certificateId: certId
+    };
+  });
+  await saveWorkspace(req.user.email, state);
+  res.json({ state });
+});
+
+// Block 5: Opportunities (Internships, Hackathons, Scholarships)
+app.post('/api/opportunities/:id/apply', requireAuth, async (req, res) => {
+  const state = await loadWorkspace(req.user.email, req.user.name);
+  const opp = state.opportunities.find((o) => o.id === req.params.id);
+  if (!opp) return res.status(404).json({ error: 'Opportunity not found' });
+
+  opp.applicationStatus = 'applied';
+  opp.appliedAt = new Date().toISOString();
+  state.agentMessages.push({
+    id: `msg-app-${Date.now()}`,
+    role: 'assistant',
+    timestamp: new Date().toISOString(),
+    content: `Submitted your application for **${opp.title}** at **${opp.company}**! I added it to your Application Tracker so you can update interview stages.`
+  });
+  await saveWorkspace(req.user.email, state);
+  res.json({ state });
+});
+
+app.post('/api/opportunities/:id/bookmark', requireAuth, async (req, res) => {
+  const state = await loadWorkspace(req.user.email, req.user.name);
+  state.opportunities = state.opportunities.map((o) =>
+    o.id === req.params.id ? { ...o, bookmarked: !o.bookmarked } : o
+  );
+  await saveWorkspace(req.user.email, state);
+  res.json({ state });
+});
+
+app.patch('/api/opportunities/:id/status', requireAuth, async (req, res) => {
+  const { status } = req.body || {};
+  const allowed = ['not_applied', 'applied', 'shortlisted', 'interviewing', 'offer'];
+  if (!allowed.includes(status)) {
+    return res.status(400).json({ error: 'Invalid application status' });
+  }
+  const state = await loadWorkspace(req.user.email, req.user.name);
+  state.opportunities = state.opportunities.map((o) =>
+    o.id === req.params.id ? { ...o, applicationStatus: status } : o
+  );
+  await saveWorkspace(req.user.email, state);
+  res.json({ state });
+});
+
+// Block 6: Resume Optimization & Mock Interviews
+app.post('/api/resume/optimize', requireAuth, async (req, res) => {
+  const { targetRoleTitle } = req.body || {};
+  const state = await loadWorkspace(req.user.email, req.user.name);
+  const apiKey = resolveApiKey();
+  const result = await optimizeResumeForRole({ apiKey, state, targetRoleTitle });
+
+  state.resume = {
+    ...state.resume,
+    headline: result.headline,
+    summary: result.summary,
+    atsScore: result.atsScore,
+    lastTailoredFor: targetRoleTitle || state.profile.targetRole,
+    tailoredSuggestions: result.suggestions || []
+  };
+  await saveWorkspace(req.user.email, state);
+  res.json({ state });
+});
+
+app.post('/api/interview/evaluate', requireAuth, async (req, res) => {
+  const { role, question, answer } = req.body || {};
+  if (!answer || !String(answer).trim()) {
+    return res.status(400).json({ error: 'Please enter your interview answer first.' });
+  }
+  const state = await loadWorkspace(req.user.email, req.user.name);
+  const apiKey = resolveApiKey();
+  const targetRole = role || state.profile.targetRole;
+  const evalResult = await evaluateMockInterviewAnswer({
+    apiKey,
+    state,
+    role: targetRole,
+    question,
+    answer: String(answer).trim()
+  });
+
+  state.mockInterviews.unshift({
+    id: `mi-${Date.now()}`,
+    role: targetRole,
+    question,
+    userAnswer: String(answer).trim(),
+    score: evalResult.score,
+    feedback: {
+      strengths: evalResult.strengths || [],
+      improvements: evalResult.improvements || [],
+      followUpQuestion: evalResult.followUpQuestion || ''
+    },
+    createdAt: new Date().toISOString()
+  });
+
+  await saveWorkspace(req.user.email, state);
+  res.json({ state, evaluation: evalResult });
+});
+
+// Block 8: Agent & Decision Gates
+app.post('/api/agent/decisions/:id/resolve', requireAuth, async (req, res) => {
   const { id } = req.params;
   const { decision: outcome } = req.body || {};
   if (!['approved', 'dismissed'].includes(outcome)) {
     return res.status(400).json({ error: 'decision must be "approved" or "dismissed"' });
   }
-  const { state } = await loadStudentState(req);
+  const state = await loadWorkspace(req.user.email, req.user.name);
   const target = state.pendingDecisions.find((d) => d.id === id);
   if (!target) return res.status(404).json({ error: 'Decision proposal not found' });
 
@@ -174,16 +450,16 @@ app.post('/api/agent/decisions/:id/resolve', async (req, res) => {
     });
   }
 
-  const saved = await saveStudentState(req, state);
-  res.json({ state: { ...saved.state, _storageMode: saved.storageMode } });
+  await saveWorkspace(req.user.email, state);
+  res.json({ state });
 });
 
-app.post('/api/agent/chat', async (req, res) => {
+app.post('/api/agent/chat', requireAuth, async (req, res) => {
   const { message } = req.body || {};
   if (!message || !String(message).trim()) {
     return res.status(400).json({ error: 'Message is required' });
   }
-  const { state } = await loadStudentState(req);
+  const state = await loadWorkspace(req.user.email, req.user.name);
   const userMsg = {
     id: `msg-u-${Date.now()}`,
     role: 'user',
@@ -192,7 +468,7 @@ app.post('/api/agent/chat', async (req, res) => {
   };
   state.agentMessages.push(userMsg);
 
-  const apiKey = resolveApiKey(req);
+  const apiKey = resolveApiKey();
   const result = await generateAgentChatReply({
     apiKey,
     state,
@@ -203,7 +479,6 @@ app.post('/api/agent/chat', async (req, res) => {
     id: `msg-a-${Date.now() + 1}`,
     role: 'assistant',
     timestamp: new Date().toISOString(),
-    mode: result.mode,
     content: result.reply,
     suggestedNextAction: result.suggestedNextAction || null
   });
@@ -212,7 +487,7 @@ app.post('/api/agent/chat', async (req, res) => {
     state.pendingDecisions.unshift({
       id: `dec-${Date.now()}`,
       title: result.proposal.title,
-      source: 'Compass Career Agent (Block 8)',
+      source: 'PathForge Career Agent (Block 8)',
       reason: result.proposal.reason,
       impactSummary: result.proposal.impactSummary || [],
       actionType: result.proposal.actionType,
@@ -222,65 +497,57 @@ app.post('/api/agent/chat', async (req, res) => {
     });
   }
 
-  const saved = await saveStudentState(req, state);
-  res.json({ state: { ...saved.state, _storageMode: saved.storageMode }, mode: result.mode });
+  await saveWorkspace(req.user.email, state);
+  res.json({ state });
 });
 
-app.post('/api/agent/weekly-plan', async (req, res) => {
-  const { state } = await loadStudentState(req);
-  const apiKey = resolveApiKey(req);
+app.post('/api/agent/weekly-plan', requireAuth, async (req, res) => {
+  const state = await loadWorkspace(req.user.email, req.user.name);
+  const apiKey = resolveApiKey();
   const result = await generateWeeklyPlan({ apiKey, state });
   state.weeklyPlan = result.plan;
   state.agentMessages.push({
     id: `msg-wp-${Date.now()}`,
     role: 'assistant',
     timestamp: new Date().toISOString(),
-    mode: result.mode,
     content: `Generated a fresh 7-day plan (${result.plan.weekLabel}) focused on **${result.plan.focusTheme}**.`
   });
-  const saved = await saveStudentState(req, state);
-  res.json({ state: { ...saved.state, _storageMode: saved.storageMode }, mode: result.mode });
+  await saveWorkspace(req.user.email, state);
+  res.json({ state });
 });
 
-app.post('/api/agent/challenge', async (req, res) => {
+app.post('/api/agent/challenge', requireAuth, async (req, res) => {
   const { skillName } = req.body || {};
-  const { state } = await loadStudentState(req);
+  const state = await loadWorkspace(req.user.email, req.user.name);
   const chosenSkill = skillName || state.skills[0]?.name || 'PostgreSQL & SQL';
-  const apiKey = resolveApiKey(req);
+  const apiKey = resolveApiKey();
   const result = await generateSkillChallenge({ apiKey, state, skillName: chosenSkill });
   state.challenges.unshift(result.challenge);
-  const saved = await saveStudentState(req, state);
-  res.json({
-    state: { ...saved.state, _storageMode: saved.storageMode },
-    challenge: result.challenge,
-    mode: result.mode
-  });
+  await saveWorkspace(req.user.email, state);
+  res.json({ state, challenge: result.challenge });
 });
 
-app.post('/api/agent/project-plan', async (req, res) => {
+app.post('/api/agent/project-plan', requireAuth, async (req, res) => {
   const { ideaPrompt } = req.body || {};
-  const { state } = await loadStudentState(req);
-  const apiKey = resolveApiKey(req);
+  const state = await loadWorkspace(req.user.email, req.user.name);
+  const apiKey = resolveApiKey();
   const result = await generateProjectBlueprint({ apiKey, state, ideaPrompt });
   state.projects.unshift(result.project);
-  const saved = await saveStudentState(req, state);
-  res.json({
-    state: { ...saved.state, _storageMode: saved.storageMode },
-    project: result.project,
-    mode: result.mode
-  });
+  await saveWorkspace(req.user.email, state);
+  res.json({ state, project: result.project });
 });
 
-app.post('/api/discover/assess', async (req, res) => {
+// Block 1: Career Discovery & Study-Tailored Path Generation
+app.post('/api/discover/assess', requireAuth, async (req, res) => {
   const { stage, eduLevel, age, customDegree, answers, interestsNote } = req.body || {};
-  const { state } = await loadStudentState(req);
+  const state = await loadWorkspace(req.user.email, req.user.name);
   const nextStage = stage || state.discover.stage || 'undergrad';
   const nextEdu = eduLevel || state.discover.eduLevel || 'btech';
   const nextAge = Number(age) || state.discover.age || 19;
   const nextAnswers = answers || state.discover.answers || {};
   const nextNote = typeof interestsNote === 'string' ? interestsNote : state.discover.interestsNote;
 
-  const apiKey = resolveApiKey(req);
+  const apiKey = resolveApiKey();
   const result = await generateCareerDiscovery({
     apiKey,
     stage: nextStage,
@@ -303,36 +570,31 @@ app.post('/api/discover/assess', async (req, res) => {
     id: `msg-disc-${Date.now()}`,
     role: 'assistant',
     timestamp: new Date().toISOString(),
-    mode: result.mode,
     content: result.summary,
     suggestedNextAction: `Review your top match (${result.recommendations[0]?.title}) and click "Choose This Career" to sync your roadmap.`
   });
 
-  await logCareerAssessment(req, {
+  await recordAssessment(req.user.email, {
     eduLevel: nextEdu,
     age: nextAge,
     answers: nextAnswers,
     topRecommendation: result.recommendations[0]?.title
   });
 
-  const saved = await saveStudentState(req, state);
-  res.json({
-    state: { ...saved.state, _storageMode: saved.storageMode },
-    summary: result.summary,
-    mode: result.mode
-  });
+  await saveWorkspace(req.user.email, state);
+  res.json({ state, summary: result.summary });
 });
 
-app.post('/api/path/generate', async (req, res) => {
+app.post('/api/path/generate', requireAuth, async (req, res) => {
   const { stage, eduLevel, age, studentName, customDegree, answers, interestsNote } = req.body || {};
-  const { state } = await loadStudentState(req);
+  const state = await loadWorkspace(req.user.email, req.user.name);
   const nextStage = stage || state.discover.stage || 'undergrad';
   const nextEdu = eduLevel || state.discover.eduLevel || 'btech';
   const nextAge = Number(age) || state.discover.age || 19;
   const nextAnswers = answers || state.discover.answers || {};
   const nextNote = typeof interestsNote === 'string' ? interestsNote : state.discover.interestsNote;
 
-  const apiKey = resolveApiKey(req);
+  const apiKey = resolveApiKey();
   const forged = await generateTailoredCareerOS({
     apiKey,
     state,
@@ -375,14 +637,11 @@ app.post('/api/path/generate', async (req, res) => {
     lastAssessmentSummary: forged.discovery.summary
   };
 
-  // Replace or prepend the newly generated study-tailored track & set active
   state.roadmap.tracks = [
     forged.customTrack,
     ...state.roadmap.tracks.filter((t) => t.id !== forged.customTrack.id)
   ];
   state.roadmap.activeTrackId = forged.customTrack.id;
-
-  // Update skills, active project, and weekly plan to match the student's study & query answers
   state.skills = forged.skills;
   state.projects = [
     forged.project,
@@ -394,31 +653,29 @@ app.post('/api/path/generate', async (req, res) => {
     id: `msg-forge-${Date.now()}`,
     role: 'assistant',
     timestamp: new Date().toISOString(),
-    mode: forged.mode,
-    content: `Forged your personalized **${yearLabel} (Age ${nextAge})** path toward **${topMatch?.title}**! Your Roadmap, Skill Gaps, Starter Project, and Weekly Plan are now 100% aligned with your study level and answers.`,
-    suggestedNextAction: forged.weeklyPlan?.days?.[0]?.task || `Start Milestone 1 in your Roadmap.`
+    content: `Forged your personalized **${yearLabel} (Age ${nextAge})** path toward **${topMatch?.title}**! Your Roadmap, Skill Gaps, Starter Project, and Weekly Plan are now aligned with your study level and answers.`,
+    suggestedNextAction: forged.weeklyPlan?.days?.[0]?.task || 'Start Milestone 1 in your Roadmap.'
   });
 
-  await logCareerAssessment(req, {
+  await recordAssessment(req.user.email, {
     eduLevel: nextEdu,
     age: nextAge,
     answers: nextAnswers,
     topRecommendation: topMatch?.title
   });
 
-  const saved = await saveStudentState(req, state);
+  await saveWorkspace(req.user.email, state);
   res.json({
-    state: { ...saved.state, _storageMode: saved.storageMode },
+    state,
     summary: forged.discovery.summary,
-    recommendations: forged.discovery.recommendations,
-    mode: forged.mode
+    recommendations: forged.discovery.recommendations
   });
 });
 
-app.post('/api/discover/choose-career', async (req, res) => {
+app.post('/api/discover/choose-career', requireAuth, async (req, res) => {
   const { careerTitle, stagePath, mappedTrackId } = req.body || {};
   if (!careerTitle) return res.status(400).json({ error: 'careerTitle is required' });
-  const { state, storageMode } = await loadStudentState(req);
+  const state = await loadWorkspace(req.user.email, req.user.name);
 
   const existing = state.pendingDecisions.find(
     (d) => d.status === 'pending' && d.actionType === 'choose_career' && d.payload?.careerTitle === careerTitle
@@ -434,7 +691,7 @@ app.post('/api/discover/choose-career', async (req, res) => {
         : 'Approving this updates your target role and aligns your Roadmap, Skill Gaps, and Weekly Plan.',
       impactSummary: [
         `Sets your PathForge target role to "${careerTitle}"`,
-        `Syncs Roadmap (Block 2) to the matching track`,
+        'Syncs Roadmap (Block 2) to the matching track',
         'Keeps you in control before changing your active milestones'
       ],
       actionType: 'choose_career',
@@ -446,11 +703,10 @@ app.post('/api/discover/choose-career', async (req, res) => {
       status: 'pending',
       createdAt: new Date().toISOString()
     });
-    const saved = await saveStudentState(req, state);
-    return res.json({ state: { ...saved.state, _storageMode: saved.storageMode } });
+    await saveWorkspace(req.user.email, state);
   }
 
-  res.json({ state: { ...state, _storageMode: storageMode } });
+  res.json({ state });
 });
 
 // Serve production frontend if built
@@ -462,6 +718,10 @@ if (fs.existsSync(clientDist)) {
   });
 }
 
-app.listen(PORT, () => {
-  console.log(`PathForge AI server running on http://localhost:${PORT}`);
-});
+if (!process.env.VERCEL) {
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`PathForge AI production server listening on port ${PORT}`);
+  });
+}
+
+export default app;

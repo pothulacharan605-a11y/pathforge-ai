@@ -1,7 +1,16 @@
--- Run this SQL in your Supabase Project -> SQL Editor to enable PathForge AI cloud persistence
+-- PathForge AI Production PostgreSQL Schema (Supabase)
+
+create table if not exists public.users (
+  id uuid primary key default gen_random_uuid(),
+  email text unique not null,
+  full_name text not null,
+  password_hash text,
+  auth_provider text not null default 'email',
+  created_at timestamptz not null default now()
+);
 
 create table if not exists public.student_workspaces (
-  email text primary key,
+  email text primary key references public.users(email) on delete cascade,
   full_name text,
   edu_level text,
   age integer,
@@ -19,20 +28,3 @@ create table if not exists public.career_assessments (
   top_recommendation text,
   created_at timestamptz not null default now()
 );
-
--- Enable Row Level Security (using service_role key on Express backend bypasses RLS safely;
--- if you connect from browser with anon key during prototyping, these policies allow workspace sync)
-alter table public.student_workspaces enable row level security;
-alter table public.career_assessments enable row level security;
-
-create policy "Allow workspace read/write for PathForge"
-  on public.student_workspaces
-  for all
-  using (true)
-  with check (true);
-
-create policy "Allow assessment inserts for PathForge"
-  on public.career_assessments
-  for all
-  using (true)
-  with check (true);
