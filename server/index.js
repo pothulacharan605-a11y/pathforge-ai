@@ -10,7 +10,8 @@ import {
   generateWeeklyPlan,
   generateSkillChallenge,
   generateProjectBlueprint,
-  generateCareerDiscovery
+  generateCareerDiscovery,
+  generateTailoredCareerOS
 } from './gemini.js';
 import {
   resolveSupabaseConfig,
@@ -319,6 +320,98 @@ app.post('/api/discover/assess', async (req, res) => {
     state: { ...saved.state, _storageMode: saved.storageMode },
     summary: result.summary,
     mode: result.mode
+  });
+});
+
+app.post('/api/path/generate', async (req, res) => {
+  const { stage, eduLevel, age, studentName, customDegree, answers, interestsNote } = req.body || {};
+  const { state } = await loadStudentState(req);
+  const nextStage = stage || state.discover.stage || 'undergrad';
+  const nextEdu = eduLevel || state.discover.eduLevel || 'btech';
+  const nextAge = Number(age) || state.discover.age || 19;
+  const nextAnswers = answers || state.discover.answers || {};
+  const nextNote = typeof interestsNote === 'string' ? interestsNote : state.discover.interestsNote;
+
+  const apiKey = resolveApiKey(req);
+  const forged = await generateTailoredCareerOS({
+    apiKey,
+    state,
+    stage: nextStage,
+    eduLevel: nextEdu,
+    age: nextAge,
+    customDegree: customDegree || '',
+    answers: nextAnswers,
+    interestsNote: nextNote
+  });
+
+  const topMatch = forged.discovery.recommendations[0];
+  const yearLabel =
+    nextEdu === 'class10'
+      ? 'Class 10 Student'
+      : nextEdu === 'class12'
+        ? 'Intermediate (12th)'
+        : nextEdu === 'btech'
+          ? 'B.Tech Undergrad'
+          : customDegree?.trim() || 'Custom Degree Student';
+
+  state.profile = {
+    ...state.profile,
+    name: studentName?.trim() || state.profile.name,
+    age: nextAge,
+    year: yearLabel,
+    major: customDegree?.trim() || (nextEdu === 'class10' ? 'Secondary School (Class 10)' : nextEdu === 'class12' ? 'Intermediate (11th–12th)' : state.profile.major),
+    targetRole: topMatch?.title || state.profile.targetRole,
+    weeklyHours: nextEdu === 'class10' ? 6 : nextEdu === 'class12' ? 9 : 12
+  };
+
+  state.discover = {
+    ...state.discover,
+    stage: nextStage,
+    eduLevel: nextEdu,
+    age: nextAge,
+    answers: nextAnswers,
+    interestsNote: nextNote,
+    recommendations: forged.discovery.recommendations,
+    lastAssessmentSummary: forged.discovery.summary
+  };
+
+  // Replace or prepend the newly generated study-tailored track & set active
+  state.roadmap.tracks = [
+    forged.customTrack,
+    ...state.roadmap.tracks.filter((t) => t.id !== forged.customTrack.id)
+  ];
+  state.roadmap.activeTrackId = forged.customTrack.id;
+
+  // Update skills, active project, and weekly plan to match the student's study & query answers
+  state.skills = forged.skills;
+  state.projects = [
+    forged.project,
+    ...state.projects.filter((p) => p.id !== forged.project.id).map((p) => ({ ...p, status: 'idea' }))
+  ];
+  state.weeklyPlan = forged.weeklyPlan;
+
+  state.agentMessages.push({
+    id: `msg-forge-${Date.now()}`,
+    role: 'assistant',
+    timestamp: new Date().toISOString(),
+    mode: forged.mode,
+    content: `Forged your personalized **${yearLabel} (Age ${nextAge})** path toward **${topMatch?.title}**! Your Roadmap, Skill Gaps, Starter Project, and Weekly Plan are now 100% aligned with your study level and answers.`,
+    suggestedNextAction: forged.weeklyPlan?.days?.[0]?.task || `Start Milestone 1 in your Roadmap.`
+  });
+
+  await logCareerAssessment(req, {
+    eduLevel: nextEdu,
+    age: nextAge,
+    answers: nextAnswers,
+    topRecommendation: topMatch?.title
+  });
+
+  const saved = await saveStudentState(req, state);
+  res.json({
+    state: { ...saved.state, _storageMode: saved.storageMode },
+    summary: forged.discovery.summary,
+    recommendations: forged.discovery.recommendations,
+    mode: forged.mode
   });
 });
 

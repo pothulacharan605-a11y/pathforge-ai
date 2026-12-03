@@ -67,6 +67,8 @@ export const api = {
     request('/api/agent/project-plan', { method: 'POST', body: JSON.stringify({ ideaPrompt }) }),
   assessCareerDiscovery: (payload) =>
     request('/api/discover/assess', { method: 'POST', body: JSON.stringify(payload) }),
+  generatePath: (payload) =>
+    request('/api/path/generate', { method: 'POST', body: JSON.stringify(payload) }),
   chooseCareerPath: (payload) =>
     request('/api/discover/choose-career', { method: 'POST', body: JSON.stringify(payload) })
 };

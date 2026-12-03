@@ -1,34 +1,13 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
   ArrowLeft,
   CheckCircle2,
   Compass,
   Loader2,
-  Play,
-  SkipForward,
-  Sparkles,
-  UserCheck
+  Sparkles
 } from 'lucide-react';
 import FacelessStudentAvatar from './FacelessStudentAvatar';
-
-const INTRO_BEATS = [
-  {
-    tag: 'The Crossroads',
-    question: 'After Class 10… what should I do?',
-    sub: 'Science, Commerce, Arts, or Design? One choice feels like it decides everything.'
-  },
-  {
-    tag: 'The College Maze',
-    question: 'In Intermediate or B.Tech… what should I actually build & learn?',
-    sub: 'Courses, hackathons, skills, and internships are scattered across 20+ websites.'
-  },
-  {
-    tag: 'Your Personal AI Career Companion',
-    question: 'What if one companion understood you—and guided every step?',
-    sub: 'Pick your student ID card, answer 5 quick queries, and unlock your live PathForge AI workspace.'
-  }
-];
 
 const IDENTITY_CARDS = [
   {
@@ -61,203 +40,170 @@ const IDENTITY_CARDS = [
   }
 ];
 
+const FORGING_CAPTIONS = [
+  'Reading your age, study stage & query responses...',
+  'Connecting your strengths to real-world career tracks...',
+  'Building study-accurate Roadmap milestones & skill gaps...',
+  'Crafting your starter project & 7-day weekly action plan...'
+];
+
 export default function OnboardingExperience({
   state,
   busyAction,
-  initialPhase = 'wizard',
   onCompleteOnboarding,
-  onSkipToDashboard
+  onEnterDashboard
 }) {
-  const [phase, setPhase] = useState(initialPhase); // 'intro' | 'wizard' | 'reveal'
-  const [beatIndex, setBeatIndex] = useState(0);
+  const [phase, setPhase] = useState('wizard'); // 'wizard' | 'forging' | 'reveal'
   const [eduLevel, setEduLevel] = useState(state.discover.eduLevel || 'btech');
   const [age, setAge] = useState(state.profile.age || 19);
   const [studentName, setStudentName] = useState(state.profile.name || '');
   const [customDegree, setCustomDegree] = useState('');
-  const [stepIndex, setStepIndex] = useState(0); // 0 = ID selector, 1..N = questions, N+1 = note
+  const [stepIndex, setStepIndex] = useState(0);
   const [answers, setAnswers] = useState(state.discover.answers || {});
   const [interestsNote, setInterestsNote] = useState('');
   const [revealResult, setRevealResult] = useState(null);
+  const [forgingBeat, setForgingBeat] = useState(0);
 
-  const canvasRef = useRef(null);
   const questions =
     state.discover.questionBanks?.[eduLevel] ||
     state.discover.questionBanks?.btech ||
     [];
-  const totalWizardSteps = 1 + questions.length + 1; // ID card + 5 grade-specific questions + curiosity note
-
-  // Animated particle constellation canvas for the intro video
-  useEffect(() => {
-    if (phase !== 'intro') return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    let animId;
-    let width = (canvas.width = window.innerWidth);
-    let height = (canvas.height = window.innerHeight);
-
-    const nodes = Array.from({ length: 54 }, () => ({
-      x: Math.random() * width,
-      y: Math.random() * height,
-      vx: (Math.random() - 0.5) * 0.65,
-      vy: (Math.random() - 0.5) * 0.65,
-      r: Math.random() * 2.2 + 1.2
-    }));
-
-    const handleResize = () => {
-      width = canvas.width = window.innerWidth;
-      height = canvas.height = window.innerHeight;
-    };
-    window.addEventListener('resize', handleResize);
-
-    const draw = () => {
-      ctx.clearRect(0, 0, width, height);
-      for (let i = 0; i < nodes.length; i++) {
-        const a = nodes[i];
-        a.x += a.vx;
-        a.y += a.vy;
-        if (a.x < 0 || a.x > width) a.vx *= -1;
-        if (a.y < 0 || a.y > height) a.vy *= -1;
-
-        ctx.beginPath();
-        ctx.arc(a.x, a.y, a.r, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(129, 140, 248, 0.55)';
-        ctx.fill();
-
-        for (let j = i + 1; j < nodes.length; j++) {
-          const b = nodes[j];
-          const dx = a.x - b.x;
-          const dy = a.y - b.y;
-          const dist = Math.hypot(dx, dy);
-          if (dist < 135) {
-            ctx.beginPath();
-            ctx.moveTo(a.x, a.y);
-            ctx.lineTo(b.x, b.y);
-            ctx.strokeStyle = `rgba(99, 102, 241, ${(1 - dist / 135) * 0.22})`;
-            ctx.lineWidth = 1;
-            ctx.stroke();
-          }
-        }
-      }
-      animId = requestAnimationFrame(draw);
-    };
-    draw();
-
-    return () => {
-      cancelAnimationFrame(animId);
-      window.removeEventListener('resize', handleResize);
-    };
-  }, [phase]);
-
-  // Auto-advance intro story beats like an intro video
-  useEffect(() => {
-    if (phase !== 'intro') return;
-    if (beatIndex >= INTRO_BEATS.length - 1) return;
-    const timer = setTimeout(() => {
-      setBeatIndex((b) => Math.min(INTRO_BEATS.length - 1, b + 1));
-    }, 3400);
-    return () => clearTimeout(timer);
-  }, [phase, beatIndex]);
-
+  const totalWizardSteps = 1 + questions.length + 1;
   const mappedStage = IDENTITY_CARDS.find((c) => c.id === eduLevel)?.stage || 'undergrad';
 
-  const handleFinishQueries = async () => {
-    const result = await onCompleteOnboarding({
-      eduLevel,
-      age: Number(age) || 19,
-      stage: mappedStage,
-      studentName: studentName.trim() || state.profile.name,
-      customDegree: customDegree.trim(),
-      answers,
-      interestsNote
-    });
+  useEffect(() => {
+    if (phase !== 'forging') return;
+    setForgingBeat(0);
+    const interval = setInterval(() => {
+      setForgingBeat((b) => Math.min(FORGING_CAPTIONS.length - 1, b + 1));
+    }, 650);
+    return () => clearInterval(interval);
+  }, [phase]);
+
+  const handleGeneratePathForMe = async () => {
+    setPhase('forging');
+    const minDelay = new Promise((resolve) => setTimeout(resolve, 2600));
+    const [result] = await Promise.all([
+      onCompleteOnboarding({
+        eduLevel,
+        age: Number(age) || 19,
+        stage: mappedStage,
+        studentName: studentName.trim() || state.profile.name,
+        customDegree: customDegree.trim(),
+        answers,
+        interestsNote
+      }),
+      minDelay
+    ]);
+
     if (result) {
       setRevealResult(result);
       setPhase('reveal');
+    } else {
+      setPhase('wizard');
     }
   };
 
-  if (phase === 'intro') {
-    const beat = INTRO_BEATS[beatIndex];
+  if (phase === 'forging') {
+    const activeLabel =
+      eduLevel === 'class10'
+        ? 'Class 10 Stream'
+        : eduLevel === 'class12'
+          ? 'Intermediate'
+          : customDegree.trim() || (eduLevel === 'other' ? 'Custom Degree' : 'B.Tech');
+
     return (
-      <div className="relative min-h-screen bg-slate-950 text-white flex flex-col justify-between overflow-hidden">
-        <canvas ref={canvasRef} className="absolute inset-0 pointer-events-none" />
-        <div className="absolute inset-0 bg-gradient-to-b from-indigo-950/35 via-slate-950/60 to-slate-950 pointer-events-none" />
+      <div className="min-h-screen bg-slate-950 text-white flex flex-col items-center justify-center p-6 overflow-hidden relative">
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_40%,rgba(99,102,241,0.22),transparent_60%)] pointer-events-none" />
 
-        {/* Top bar */}
-        <header className="relative z-10 px-6 py-5 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center shadow-lg shadow-indigo-500/30">
-              <Compass className="w-5 h-5 text-white" />
-            </div>
-            <span className="font-bold text-base tracking-tight">PathForge AI</span>
-          </div>
-          <button
-            onClick={onSkipToDashboard}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-700/80 text-xs text-slate-300 transition cursor-pointer"
-          >
-            <SkipForward className="w-3.5 h-3.5" />
-            Skip to Dashboard
-          </button>
-        </header>
-
-        {/* Rising Animated Story Beat */}
-        <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-6 text-center max-w-3xl mx-auto">
-          <div key={beatIndex} className="animate-rise space-y-5">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-indigo-500/15 border border-indigo-400/30 text-indigo-300 text-xs font-semibold uppercase tracking-wider">
-              <Play className="w-3 h-3 fill-current" />
-              {beat.tag}
-            </div>
-            <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight leading-tight bg-gradient-to-r from-white via-indigo-100 to-violet-200 bg-clip-text text-transparent">
-              {beat.question}
-            </h1>
-            <p className="text-sm sm:text-lg text-slate-300 max-w-xl mx-auto leading-relaxed">
-              {beat.sub}
-            </p>
+        <div className="relative z-10 w-full max-w-2xl rounded-3xl bg-slate-900/85 border border-indigo-500/35 p-6 sm:p-10 text-center space-y-6 shadow-2xl animate-rise">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-300 text-xs font-semibold">
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            Forging Path for {studentName.trim() || 'You'} ({activeLabel} • Age {age})
           </div>
 
-          {/* Beat progress pills */}
-          <div className="flex items-center gap-2 mt-10">
-            {INTRO_BEATS.map((_, idx) => (
-              <button
-                key={idx}
-                onClick={() => setBeatIndex(idx)}
-                className={`h-2 rounded-full transition-all cursor-pointer ${
-                  idx === beatIndex ? 'w-10 bg-indigo-400' : 'w-2.5 bg-slate-700 hover:bg-slate-600'
-                }`}
-                aria-label={`Intro slide ${idx + 1}`}
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-white">
+            Building Your Personalized Career Path...
+          </h2>
+
+          {/* Avatar Making His Path Animation */}
+          <div className="relative h-52 w-full rounded-2xl bg-slate-950/90 border border-slate-800 overflow-hidden flex items-center justify-center px-4">
+            {/* Glowing SVG Path Being Drawn */}
+            <svg viewBox="0 0 560 160" className="w-full h-full">
+              <defs>
+                <linearGradient id="pathGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stopColor="#38bdf8" />
+                  <stop offset="50%" stopColor="#818cf8" />
+                  <stop offset="100%" stopColor="#34d399" />
+                </linearGradient>
+              </defs>
+
+              {/* Background dashed guide */}
+              <path
+                d="M 55 118 Q 165 40, 280 95 T 505 55"
+                fill="none"
+                stroke="#1e293b"
+                strokeWidth="6"
+                strokeLinecap="round"
+                strokeDasharray="8 8"
               />
-            ))}
+
+              {/* Animated glowing path */}
+              <path
+                d="M 55 118 Q 165 40, 280 95 T 505 55"
+                fill="none"
+                stroke="url(#pathGrad)"
+                strokeWidth="6"
+                strokeLinecap="round"
+                className="animate-draw-path"
+              />
+
+              {/* Path Milestone Nodes */}
+              <g>
+                <circle cx="55" cy="118" r="10" fill="#38bdf8" />
+                <text x="55" y="145" textAnchor="middle" fill="#cbd5e1" fontSize="11" fontWeight="600">
+                  Study &amp; Age
+                </text>
+
+                <circle cx="195" cy="70" r="10" fill="#818cf8" />
+                <text x="195" y="145" textAnchor="middle" fill="#cbd5e1" fontSize="11" fontWeight="600">
+                  Skill Gaps
+                </text>
+
+                <circle cx="350" cy="95" r="10" fill="#a78bfa" />
+                <text x="350" y="145" textAnchor="middle" fill="#cbd5e1" fontSize="11" fontWeight="600">
+                  Starter Build
+                </text>
+
+                <circle cx="505" cy="55" r="12" fill="#34d399" />
+                <text x="505" y="145" textAnchor="middle" fill="#6ee7b7" fontSize="11" fontWeight="700">
+                  Your Career
+                </text>
+              </g>
+            </svg>
+
+            {/* Animated Faceless Avatar Walking & Paving the Path */}
+            <div className="absolute top-6 animate-forge-walk pointer-events-none">
+              <div className="flex flex-col items-center">
+                <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-indigo-500 to-emerald-500 p-0.5 shadow-lg shadow-indigo-500/40 flex items-center justify-center">
+                  <svg viewBox="0 0 60 60" className="w-10 h-10">
+                    {/* Tiny Faceless Avatar Head & Jacket */}
+                    <path d="M12 56 C12 40, 20 34, 30 34 C40 34, 48 40, 48 56 Z" fill="#0f172a" />
+                    <rect x="20" y="10" width="20" height="24" rx="10" fill="#fde6d8" />
+                    <path d="M19 18 C19 10, 24 6, 30 6 C36 6, 41 10, 41 18 C38 14, 34 13, 30 13 C26 13, 22 14, 19 18 Z" fill="#1e293b" />
+                  </svg>
+                </div>
+                <span className="mt-1 px-2 py-0.5 rounded-full bg-indigo-600/90 text-[9px] font-bold text-white shadow">
+                  Forging...
+                </span>
+              </div>
+            </div>
           </div>
 
-          {/* Action CTA */}
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-            {beatIndex < INTRO_BEATS.length - 1 ? (
-              <button
-                onClick={() => setBeatIndex((b) => b + 1)}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold shadow-lg shadow-indigo-500/25 transition cursor-pointer"
-              >
-                Next Question
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            ) : null}
-            <button
-              onClick={() => setPhase('wizard')}
-              className={`inline-flex items-center gap-2 px-6 py-3 rounded-2xl text-sm font-semibold transition cursor-pointer ${
-                beatIndex === INTRO_BEATS.length - 1
-                  ? 'bg-gradient-to-r from-indigo-500 to-violet-600 hover:from-indigo-400 hover:to-violet-500 text-white shadow-xl shadow-indigo-500/30'
-                  : 'bg-slate-900/80 hover:bg-slate-800 border border-slate-700 text-slate-200'
-              }`}
-            >
-              <UserCheck className="w-4 h-4" />
-              Build My Student ID &amp; Find My Career
-            </button>
-          </div>
-        </main>
-
-        <footer className="relative z-10 px-6 py-4 text-center text-[11px] text-slate-500">
-          PathForge AI • Personalized for Class 10, Intermediate, B.Tech &amp; Any Degree
-        </footer>
+          <p className="text-sm font-medium text-indigo-200 transition-all">
+            {FORGING_CAPTIONS[forgingBeat]}
+          </p>
+        </div>
       </div>
     );
   }
@@ -280,7 +226,7 @@ export default function OnboardingExperience({
           <div className="lg:col-span-7 rounded-3xl bg-slate-900/90 border border-emerald-500/40 p-6 sm:p-8 space-y-5 shadow-2xl">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-semibold">
               <Sparkles className="w-3.5 h-3.5" />
-              AI Career Blueprint Ready • {topMatch?.matchScore}% Match
+              Your Path Is Forged • {topMatch?.matchScore}% Match
             </div>
 
             <div>
@@ -293,7 +239,7 @@ export default function OnboardingExperience({
 
             <div className="rounded-2xl bg-slate-950/70 border border-slate-800 p-4 space-y-2">
               <div className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                Your Starting Skill Stack
+                Tailored Skills &amp; Roadmap Ready
               </div>
               <div className="flex flex-wrap gap-2">
                 {topMatch?.starterSkills?.map((sk) => (
@@ -309,7 +255,7 @@ export default function OnboardingExperience({
 
             <div className="flex flex-wrap items-center gap-3 pt-2">
               <button
-                onClick={onSkipToDashboard}
+                onClick={onEnterDashboard}
                 className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-indigo-600 hover:from-emerald-400 hover:to-indigo-500 text-white text-sm font-bold shadow-lg shadow-emerald-500/20 transition cursor-pointer"
               >
                 Enter My PathForge Dashboard
@@ -328,7 +274,7 @@ export default function OnboardingExperience({
     );
   }
 
-  // Phase 2: Faceless Avatar + Live ID Card + Stepped Interactive Queries
+  // Wizard Phase: Faceless Avatar + Live ID Card + Age/Grade Queries (NO skip option)
   const currentQuestion = stepIndex >= 1 && stepIndex <= questions.length ? questions[stepIndex - 1] : null;
   const progressPct = Math.round(((stepIndex + 1) / totalWizardSteps) * 100);
 
@@ -341,17 +287,13 @@ export default function OnboardingExperience({
           </div>
           <span className="font-bold text-sm">PathForge AI • Interactive Career Setup</span>
         </div>
-        <button
-          onClick={onSkipToDashboard}
-          className="text-xs text-slate-400 hover:text-white transition cursor-pointer"
-        >
-          Skip to Dashboard →
-        </button>
+        <span className="text-xs text-slate-400">
+          Complete {totalWizardSteps} quick steps to forge your path
+        </span>
       </header>
 
       <main className="flex-1 flex items-center justify-center p-4 sm:p-8">
         <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-          {/* Left: Faceless Character + Live Morphing ID Card */}
           <div className="lg:col-span-5 flex flex-col justify-center">
             <FacelessStudentAvatar
               eduLevel={eduLevel}
@@ -361,9 +303,7 @@ export default function OnboardingExperience({
             />
           </div>
 
-          {/* Right: Stepped Interactive Query Panel */}
           <div className="lg:col-span-7 rounded-3xl bg-slate-900/90 border border-slate-800 p-5 sm:p-7 flex flex-col justify-between space-y-6">
-            {/* Progress Header */}
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs text-slate-400">
                 <span>
@@ -379,7 +319,6 @@ export default function OnboardingExperience({
               </div>
             </div>
 
-            {/* Step Content */}
             {stepIndex === 0 && (
               <div key="step-id" className="animate-rise space-y-4">
                 <div>
@@ -515,7 +454,7 @@ export default function OnboardingExperience({
               <div key="step-note" className="animate-rise space-y-4">
                 <div>
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
-                    Final Check • Personal Context
+                    Final Step • Personal Context
                   </span>
                   <h2 className="text-xl font-bold text-white mt-1">
                     What excites or confuses you most about your career right now?
@@ -525,22 +464,25 @@ export default function OnboardingExperience({
                   rows={4}
                   value={interestsNote}
                   onChange={(e) => setInterestsNote(e.target.value)}
-                  placeholder="e.g., After 10th/12th I am confused between AI engineering, design, or analytics, and want a clear step-by-step path..."
+                  placeholder="Share any doubts, favorite subjects, or goals so PathForge can craft your exact path..."
                   className="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
                 />
               </div>
             )}
 
-            {/* Navigation Footer */}
             <div className="flex items-center justify-between pt-2 border-t border-slate-800">
-              <button
-                type="button"
-                onClick={() => (stepIndex === 0 ? setPhase('intro') : setStepIndex((s) => s - 1))}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 transition cursor-pointer"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                {stepIndex === 0 ? 'Replay Intro' : 'Back'}
-              </button>
+              {stepIndex > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setStepIndex((s) => s - 1)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 transition cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  Back
+                </button>
+              ) : (
+                <span className="text-[11px] text-slate-500">ID Card &amp; Stage Setup</span>
+              )}
 
               {stepIndex < totalWizardSteps - 1 ? (
                 <button
@@ -555,15 +497,11 @@ export default function OnboardingExperience({
                 <button
                   type="button"
                   disabled={Boolean(busyAction)}
-                  onClick={handleFinishQueries}
+                  onClick={handleGeneratePathForMe}
                   className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-500 to-emerald-500 hover:from-indigo-400 hover:to-emerald-400 disabled:opacity-50 text-white text-xs font-bold shadow-lg shadow-emerald-500/20 transition cursor-pointer"
                 >
-                  {busyAction === 'onboarding' ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <Sparkles className="w-4 h-4" />
-                  )}
-                  Reveal My AI Career Match
+                  <Sparkles className="w-4 h-4" />
+                  Generate Path For Me
                 </button>
               )}
             </div>

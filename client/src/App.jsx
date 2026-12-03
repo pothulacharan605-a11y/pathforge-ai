@@ -5,13 +5,12 @@ import {
   Rocket,
   Settings,
   Target,
-  Bot,
   Loader2,
   AlertCircle,
   Sparkles,
-  Play,
   LogOut,
-  Database
+  Database,
+  RefreshCw
 } from 'lucide-react';
 import { api, getSavedGeminiKey } from './api';
 import { getBrowserSupabaseClient } from './supabaseClient';
@@ -22,7 +21,7 @@ import OverviewHub from './components/OverviewHub';
 import RoadmapView from './components/RoadmapView';
 import UpskillView from './components/UpskillView';
 import ProjectsView from './components/ProjectsView';
-import AgentSidebar from './components/AgentSidebar';
+import FloatingRobotAgent from './components/FloatingRobotAgent';
 import ProfileModal from './components/ProfileModal';
 
 const ONBOARDED_KEY = 'pathforge_onboarded';
@@ -50,13 +49,11 @@ export default function App() {
   const [showOnboarding, setShowOnboarding] = useState(
     () => localStorage.getItem(ONBOARDED_KEY) !== '1'
   );
-  const [onboardingPhase, setOnboardingPhase] = useState('wizard');
   const [aiMode, setAiMode] = useState('demo');
   const [storageMode, setStorageMode] = useState('local');
   const [busyAction, setBusyAction] = useState(null);
   const [error, setError] = useState(null);
   const [showProfileModal, setShowProfileModal] = useState(false);
-  const [mobileAgentOpen, setMobileAgentOpen] = useState(false);
 
   useEffect(() => {
     async function init() {
@@ -320,44 +317,19 @@ export default function App() {
     setBusyAction('onboarding');
     setError(null);
     try {
-      const res = await api.assessCareerDiscovery({
+      const res = await api.generatePath({
         stage,
         eduLevel,
         age,
+        studentName,
         customDegree,
         answers,
         interestsNote
       });
-      const topMatch = res.state.discover?.recommendations?.[0];
-      const yearLabel =
-        eduLevel === 'class10'
-          ? 'Class 10 Student'
-          : eduLevel === 'class12'
-            ? 'Intermediate (12th)'
-            : eduLevel === 'btech'
-              ? 'B.Tech Undergrad'
-              : customDegree || 'Custom Degree Student';
-
-      const updated = {
-        ...res.state,
-        profile: {
-          ...res.state.profile,
-          name: studentName || res.state.profile.name,
-          age: Number(age) || res.state.profile.age || 19,
-          year: yearLabel,
-          major: customDegree || res.state.profile.major,
-          targetRole: topMatch?.title || res.state.profile.targetRole
-        },
-        roadmap: {
-          ...res.state.roadmap,
-          activeTrackId: topMatch?.mappedTrackId || res.state.roadmap.activeTrackId
-        }
-      };
-
-      await api.saveState(updated);
-      setState(updated);
+      setState(res.state);
+      setStorageMode(res.state?._storageMode || storageMode);
       if (res.mode) setAiMode(res.mode);
-      return { summary: res.summary, recommendations: updated.discover.recommendations };
+      return { summary: res.summary, recommendations: res.recommendations || res.state?.discover?.recommendations };
     } catch (err) {
       setError(err.message);
       return null;
@@ -375,7 +347,6 @@ export default function App() {
   const handleGoogleLoginSuccess = async (user) => {
     localStorage.setItem(AUTH_KEY, JSON.stringify(user));
     setAuthUser(user);
-    setOnboardingPhase('wizard');
     try {
       const fresh = await api.getState();
       setStorageMode(fresh?._storageMode || 'local');
@@ -424,8 +395,6 @@ export default function App() {
     );
   }
 
-  const pendingCount = state.pendingDecisions.filter((d) => d.status === 'pending').length;
-
   if (!authUser) {
     return <LoginInterface onLoginSuccess={handleGoogleLoginSuccess} />;
   }
@@ -435,9 +404,8 @@ export default function App() {
       <OnboardingExperience
         state={state}
         busyAction={busyAction}
-        initialPhase={onboardingPhase}
         onCompleteOnboarding={handleCompleteOnboarding}
-        onSkipToDashboard={handleEnterDashboard}
+        onEnterDashboard={handleEnterDashboard}
       />
     );
   }
@@ -468,23 +436,12 @@ export default function App() {
           )}
 
           <button
-            onClick={() => setMobileAgentOpen((v) => !v)}
-            className="lg:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-medium cursor-pointer"
-          >
-            <Bot className="w-4 h-4" />
-            Agent {pendingCount > 0 ? `(${pendingCount})` : ''}
-          </button>
-
-          <button
-            onClick={() => {
-              setOnboardingPhase('intro');
-              setShowOnboarding(true);
-            }}
+            onClick={() => setShowOnboarding(true)}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-500/40 text-xs text-indigo-200 transition cursor-pointer"
-            title="Replay Intro Animation & Faceless Student ID Card"
+            title="Update Student ID & Regenerate Study Path"
           >
-            <Play className="w-3.5 h-3.5 fill-current text-indigo-400" />
-            <span className="hidden sm:inline">Replay Intro &amp; ID</span>
+            <RefreshCw className="w-3.5 h-3.5 text-indigo-400" />
+            <span className="hidden sm:inline">Update ID &amp; Path</span>
           </button>
 
           <button
@@ -561,8 +518,8 @@ export default function App() {
         </nav>
 
         {/* Center Workspace */}
-        <main className="flex-1 overflow-y-auto p-4 sm:p-6">
-          <div className="max-w-4xl mx-auto">
+        <main className="flex-1 overflow-y-auto p-4 sm:p-6 pb-24">
+          <div className="max-w-5xl mx-auto">
             {activeTab === 'discover' && (
               <DiscoverView
                 state={state}
@@ -613,21 +570,16 @@ export default function App() {
           </div>
         </main>
 
-        {/* Right Block 8 AI Career Agent Rail (Desktop always visible, Mobile overlay) */}
-        <div
-          className={`${
-            mobileAgentOpen ? 'fixed inset-0 top-14 z-40 flex' : 'hidden lg:flex'
-          }`}
-        >
-          <AgentSidebar
-            state={state}
-            aiMode={aiMode}
-            busyAction={busyAction}
-            onSendChat={handleSendChat}
-            onResolveDecision={handleResolveDecision}
-          />
-        </div>
       </div>
+
+      {/* Tiny Animated Floating Robot Agent (Bottom-Right Corner with Cursor-Tracking Eyes) */}
+      <FloatingRobotAgent
+        state={state}
+        aiMode={aiMode}
+        busyAction={busyAction}
+        onSendChat={handleSendChat}
+        onResolveDecision={handleResolveDecision}
+      />
 
       {showProfileModal && (
         <ProfileModal

@@ -566,3 +566,400 @@ Student curiosity/confusion note: "${interestsNote || 'Not specified'}"`;
     recommendations: recs.slice(0, 3)
   };
 }
+
+export async function generateTailoredCareerOS({
+  apiKey,
+  state,
+  stage,
+  eduLevel = 'btech',
+  age = 19,
+  customDegree = '',
+  answers = {},
+  interestsNote = ''
+}) {
+  const discovery = await generateCareerDiscovery({
+    apiKey,
+    stage,
+    eduLevel,
+    age,
+    customDegree,
+    answers,
+    interestsNote
+  });
+
+  const topMatch = discovery.recommendations[0] || {
+    title: 'AI Systems & Full-Stack Engineer',
+    stagePath: 'Structured Technical Track',
+    starterSkills: ['Python / TypeScript', 'SQL & Data Modeling', 'AI Workflows'],
+    mappedTrackId: 'ai-fullstack'
+  };
+
+  const studyContext =
+    eduLevel === 'class10'
+      ? `Class 10 Student (Age ${age}) — ${topMatch.stagePath}`
+      : eduLevel === 'class12'
+        ? `Intermediate / Class 12 Student (Age ${age}) — ${topMatch.stagePath}`
+        : eduLevel === 'other'
+          ? `${customDegree || 'Custom Degree'} Student (Age ${age}) — ${topMatch.stagePath}`
+          : `B.Tech Engineering Student (${customDegree || 'Undergrad'}, Age ${age}) — ${topMatch.stagePath}`;
+
+  if (apiKey) {
+    try {
+      const systemInstruction = `You are PathForge AI, designing a complete, study-level-accurate learning & career path for a student.
+Student profile: ${studyContext}.
+Target Career: ${topMatch.title}.
+Query answers: ${JSON.stringify(answers)}.
+Note: "${interestsNote}".
+Make sure EVERY milestone, skill, project, and weekly task is 100% realistic for their age (${age}) and study level (${eduLevel})—e.g. a Class 10 student gets Class 11-12 stream & beginner mini-projects, NOT senior distributed systems; a B.Tech student gets internship-ready builds & DSA.
+Return strict JSON:
+{
+  "trackTitle": "string",
+  "trackSummary": "string",
+  "milestones": [
+    { "horizon": "short" | "mid" | "long", "horizonLabel": "string", "title": "string", "description": "string", "skills": ["string"], "estimatedHours": number }
+  ],
+  "skills": [
+    { "name": "string", "category": "string", "current": number, "target": number, "priority": "critical" | "high" | "medium" }
+  ],
+  "project": {
+    "title": "string",
+    "tagline": "string",
+    "whyThisProject": "string",
+    "architectureSummary": "string",
+    "resumeBullet": "string",
+    "skillsGained": ["string"],
+    "tasks": [{ "title": "string" }]
+  },
+  "weeklyPlan": {
+    "weekLabel": "string",
+    "focusTheme": "string",
+    "days": [{ "day": "Mon" | "Tue" | "Wed" | "Thu" | "Fri" | "Sat" | "Sun", "block": "Learn (Block 3)" | "Build (Block 4)" | "Roadmap (Block 2)" | "Agent Review (Block 8)", "task": "string", "skill": "string", "minutes": number }]
+  }
+}`;
+
+      const gen = await callGemini({
+        apiKey,
+        systemInstruction,
+        prompt: `Forge complete study-tailored Career OS data for ${studyContext}.`,
+        jsonMode: true
+      });
+
+      if (Array.isArray(gen?.milestones) && gen.milestones.length >= 3 && Array.isArray(gen?.skills)) {
+        const customTrackId = `custom-${eduLevel}`;
+        const customTrack = {
+          id: customTrackId,
+          title: gen.trackTitle || topMatch.title,
+          fitScore: topMatch.matchScore || 94,
+          summary: gen.trackSummary || topMatch.whyFit,
+          certifications: [
+            { id: `cert-g1-${Date.now()}`, name: `${topMatch.title} Foundation Track`, provider: 'Curated PathForge Track', status: 'in_progress' }
+          ],
+          milestones: gen.milestones.map((m, idx) => ({
+            id: `m-gen-${Date.now()}-${idx}`,
+            horizon: ['short', 'mid', 'long'].includes(m.horizon) ? m.horizon : idx === 0 ? 'short' : idx === 1 ? 'mid' : 'long',
+            horizonLabel: m.horizonLabel || (m.horizon === 'short' ? 'Short-Term' : m.horizon === 'mid' ? 'Mid-Term' : 'Long-Term'),
+            title: m.title,
+            description: m.description,
+            skills: Array.isArray(m.skills) ? m.skills : topMatch.starterSkills,
+            estimatedHours: Number(m.estimatedHours) || 16,
+            completed: false
+          }))
+        };
+
+        const mappedSkills = gen.skills.map((s, idx) => ({
+          id: `sk-gen-${idx}`,
+          name: s.name,
+          category: s.category || 'Core',
+          current: Math.max(10, Math.min(80, Number(s.current) || 35)),
+          target: Math.max(70, Math.min(95, Number(s.target) || 85)),
+          priority: ['critical', 'high', 'medium'].includes(s.priority) ? s.priority : 'high',
+          status: 'gap'
+        }));
+
+        const mappedProject = {
+          id: `proj-gen-${Date.now()}`,
+          title: gen.project?.title || `${topMatch.title} Starter Build`,
+          tagline: gen.project?.tagline || `A hands-on build matched to ${studyContext}.`,
+          difficulty: 'Tailored Match (95% Fit)',
+          status: 'active',
+          skillsGained: gen.project?.skillsGained || topMatch.starterSkills,
+          whyThisProject: gen.project?.whyThisProject || 'Directly aligned with your current study stage and career goals.',
+          architectureSummary: gen.project?.architectureSummary || 'Clean modular build focused on core problem-solving.',
+          resumeBullet: gen.project?.resumeBullet || `Built ${gen.project?.title || topMatch.title} aligned with ${studyContext}.`,
+          tasks: (gen.project?.tasks || []).map((t, i) => ({
+            id: `pt-gen-${Date.now()}-${i}`,
+            title: t.title || String(t),
+            done: false
+          }))
+        };
+
+        const mappedWeekly = {
+          weekLabel: gen.weeklyPlan?.weekLabel || `Week 1 • ${eduLevel.toUpperCase()} Pace`,
+          focusTheme: gen.weeklyPlan?.focusTheme || `Start ${topMatch.title} Foundations`,
+          days: (gen.weeklyPlan?.days || []).map((d, i) => ({
+            id: `d-gen-${Date.now()}-${i}`,
+            day: d.day,
+            block: d.block,
+            task: d.task,
+            skill: d.skill,
+            minutes: Number(d.minutes) || 45,
+            done: false
+          }))
+        };
+
+        return {
+          mode: 'gemini',
+          discovery,
+          customTrack,
+          skills: mappedSkills,
+          project: mappedProject,
+          weeklyPlan: mappedWeekly
+        };
+      }
+    } catch (err) {
+      console.warn('Falling back to deterministic study-tailored path:', err.message);
+    }
+  }
+
+  // Deterministic, rich, study-stage-accurate path generation
+  const starterSkills = topMatch.starterSkills?.length ? topMatch.starterSkills : ['Problem Solving', 'SQL & Data', 'Applied AI'];
+  const s1 = starterSkills[0] || 'Core Foundations';
+  const s2 = starterSkills[1] || 'Applied Logic';
+  const s3 = starterSkills[2] || 'Portfolio Building';
+
+  let milestones = [];
+  let skills = [];
+  let project = null;
+  let weeklyPlan = null;
+
+  if (eduLevel === 'class10') {
+    milestones = [
+      {
+        id: `m-c10-1-${Date.now()}`,
+        horizon: 'short',
+        horizonLabel: 'Short-Term (Next 6 Weeks • Class 10)',
+        title: `Lock In ${topMatch.stagePath.split('->')[0].trim()} & Build Daily Study Rhythm`,
+        description: `Balance Class 10 board prep while exploring ${s1} for 45 mins/day so you enter Class 11 confident.`,
+        skills: [s1, 'Board Exam Mastery'],
+        estimatedHours: 18,
+        completed: false
+      },
+      {
+        id: `m-c10-2-${Date.now()}`,
+        horizon: 'mid',
+        horizonLabel: 'Mid-Term (Class 11 Foundation)',
+        title: `Complete Hands-On Starter Lab in ${s2}`,
+        description: `Move beyond school textbooks by building 1 small interactive project in ${s2} tied to ${topMatch.title}.`,
+        skills: [s1, s2],
+        estimatedHours: 24,
+        completed: false
+      },
+      {
+        id: `m-c10-3-${Date.now()}`,
+        horizon: 'long',
+        horizonLabel: 'Long-Term (Class 12 & Entrance Readiness)',
+        title: `Build Portfolio & Entrance Strategy for ${topMatch.title}`,
+        description: `Prepare targeted entrance milestones and showcase 2 beginner builds before college admissions.`,
+        skills: [s3, 'Competitive Readiness'],
+        estimatedHours: 36,
+        completed: false
+      }
+    ];
+    skills = [
+      { id: 'sk-c10-1', name: s1, category: 'Foundation', current: 35, target: 80, priority: 'critical', status: 'gap' },
+      { id: 'sk-c10-2', name: s2, category: 'Exploration', current: 25, target: 75, priority: 'high', status: 'gap' },
+      { id: 'sk-c10-3', name: s3, category: 'Portfolio', current: 20, target: 70, priority: 'high', status: 'gap' },
+      { id: 'sk-c10-4', name: 'Logical & Quantitative Thinking', category: 'School Core', current: 60, target: 85, priority: 'medium', status: 'growing' }
+    ];
+    project = {
+      id: `proj-c10-${Date.now()}`,
+      title: `My First ${topMatch.title.split(' ')[0]} Explorer Mini-Project`,
+      tagline: `A beginner-friendly Class 10 showcase combining ${s1} and real curiosity.`,
+      difficulty: 'Class 10 Starter Match',
+      status: 'active',
+      skillsGained: [s1, s2],
+      whyThisProject: `Proves early initiative at age ${age} without overloading your Class 10 board schedule.`,
+      architectureSummary: `Simple interactive notebook / web prototype using ${s1} -> clean README explaining what you learned.`,
+      resumeBullet: `Built an early-stage ${topMatch.title} exploration prototype using ${s1} while completing Class 10.`,
+      tasks: [
+        { id: `pt-1-${Date.now()}`, title: `Learn the core basics of ${s1} (3 short sessions)`, done: false },
+        { id: `pt-2-${Date.now()}`, title: `Sketch your mini-project idea on paper & pick 1 small goal`, done: false },
+        { id: `pt-3-${Date.now()}`, title: `Build working v1 and share with a teacher or friend for feedback`, done: false }
+      ]
+    };
+    weeklyPlan = {
+      weekLabel: `Class 10 Explorer Week (6 hrs budget)`,
+      focusTheme: `Explore ${s1} Safely Alongside School Boards`,
+      days: [
+        { id: `d-1-${Date.now()}`, day: 'Mon', block: 'Learn (Block 3)', task: `30-min intro lesson on ${s1}`, skill: s1, minutes: 35, done: false },
+        { id: `d-2-${Date.now()}`, day: 'Tue', block: 'Roadmap (Block 2)', task: `Compare Class 11 subject combinations for ${topMatch.title}`, skill: 'Stream Planning', minutes: 30, done: false },
+        { id: `d-3-${Date.now()}`, day: 'Wed', block: 'Learn (Block 3)', task: `Practice 3 beginner exercises in ${s1}`, skill: s1, minutes: 45, done: false },
+        { id: `d-4-${Date.now()}`, day: 'Thu', block: 'Build (Block 4)', task: `Sketch & start your ${topMatch.title.split(' ')[0]} Explorer mini-project`, skill: s2, minutes: 50, done: false },
+        { id: `d-5-${Date.now()}`, day: 'Fri', block: 'Learn (Block 3)', task: `Watch 1 career day-in-the-life & take notes`, skill: s3, minutes: 30, done: false },
+        { id: `d-6-${Date.now()}`, day: 'Sat', block: 'Build (Block 4)', task: `Finish step 1 of your starter build & test it`, skill: s1, minutes: 90, done: false },
+        { id: `d-7-${Date.now()}`, day: 'Sun', block: 'Agent Review (Block 8)', task: `Check in with PathForge Robot on your weekly comfort`, skill: 'Career Reflection', minutes: 30, done: false }
+      ]
+    };
+  } else if (eduLevel === 'class12') {
+    milestones = [
+      {
+        id: `m-c12-1-${Date.now()}`,
+        horizon: 'short',
+        horizonLabel: 'Short-Term (Intermediate • Weeks 1–6)',
+        title: `Target Degree Shortlist & ${s1} Jumpstart`,
+        description: `Finalize top degree options (${topMatch.stagePath}) while completing foundational drills in ${s1}.`,
+        skills: [s1, 'Degree Selection'],
+        estimatedHours: 20,
+        completed: false
+      },
+      {
+        id: `m-c12-2-${Date.now()}`,
+        horizon: 'mid',
+        horizonLabel: 'Mid-Term (Pre-College Bridge)',
+        title: `Ship Your First Deployed ${s2} Project Before Semester 1`,
+        description: `Enter college ahead of 90% of freshmen with a working project using ${s1} & ${s2}.`,
+        skills: [s1, s2],
+        estimatedHours: 28,
+        completed: false
+      },
+      {
+        id: `m-c12-3-${Date.now()}`,
+        horizon: 'long',
+        horizonLabel: 'Long-Term (College Year 1–2)',
+        title: `First Hackathon & Early Internship Readiness in ${topMatch.title}`,
+        description: `Join technical clubs, ship 2 team projects, and build your GitHub profile.`,
+        skills: [s3, 'Hackathons'],
+        estimatedHours: 34,
+        completed: false
+      }
+    ];
+    skills = [
+      { id: 'sk-c12-1', name: s1, category: 'Degree Bridge', current: 38, target: 82, priority: 'critical', status: 'gap' },
+      { id: 'sk-c12-2', name: s2, category: 'Core Stack', current: 28, target: 78, priority: 'high', status: 'gap' },
+      { id: 'sk-c12-3', name: s3, category: 'Applied', current: 22, target: 75, priority: 'high', status: 'gap' },
+      { id: 'sk-c12-4', name: 'Problem Solving & Aptitude', category: 'Entrance Core', current: 58, target: 85, priority: 'medium', status: 'growing' }
+    ];
+    project = {
+      id: `proj-c12-${Date.now()}`,
+      title: `College-Ready ${topMatch.title} Starter App`,
+      tagline: `A clean pre-college build proving ${s1} and ${s2} before Year 1 begins.`,
+      difficulty: 'Intermediate Bridge Match',
+      status: 'active',
+      skillsGained: [s1, s2, s3],
+      whyThisProject: `Gives you a huge head start entering ${topMatch.stagePath}.`,
+      architectureSummary: `Clean core workflow built with ${s1} + ${s2}, hosted online with a clear demo README.`,
+      resumeBullet: `Engineered a pre-college ${topMatch.title} prototype leveraging ${s1} and ${s2}.`,
+      tasks: [
+        { id: `pt-1-${Date.now()}`, title: `Set up GitHub account & complete ${s1} crash lab`, done: false },
+        { id: `pt-2-${Date.now()}`, title: `Build core feature connecting ${s1} with ${s2}`, done: false },
+        { id: `pt-3-${Date.now()}`, title: `Deploy live & document learnings for college applications`, done: false }
+      ]
+    };
+    weeklyPlan = {
+      weekLabel: `Intermediate Bridge Week (9 hrs budget)`,
+      focusTheme: `Degree Clarity + First ${s1} Build`,
+      days: [
+        { id: `d-1-${Date.now()}`, day: 'Mon', block: 'Roadmap (Block 2)', task: `Shortlist 5 colleges offering ${topMatch.stagePath}`, skill: 'College Selection', minutes: 60, done: false },
+        { id: `d-2-${Date.now()}`, day: 'Tue', block: 'Learn (Block 3)', task: `Hands-on lab in ${s1}`, skill: s1, minutes: 75, done: false },
+        { id: `d-3-${Date.now()}`, day: 'Wed', block: 'Learn (Block 3)', task: `Core drills in ${s2}`, skill: s2, minutes: 75, done: false },
+        { id: `d-4-${Date.now()}`, day: 'Thu', block: 'Build (Block 4)', task: `Build core logic for your College-Ready Starter App`, skill: s1, minutes: 90, done: false },
+        { id: `d-5-${Date.now()}`, day: 'Fri', block: 'Learn (Block 3)', task: `Entrance / aptitude practice set`, skill: 'Aptitude', minutes: 60, done: false },
+        { id: `d-6-${Date.now()}`, day: 'Sat', block: 'Build (Block 4)', task: `Polish GitHub README & test project edge cases`, skill: s3, minutes: 120, done: false },
+        { id: `d-7-${Date.now()}`, day: 'Sun', block: 'Agent Review (Block 8)', task: `Weekly retro with PathForge Robot`, skill: 'Career Reflection', minutes: 45, done: false }
+      ]
+    };
+  } else {
+    // B.Tech or Custom Degree (e.g. BCA / B.Sc / BBA / B.Des)
+    const degreeLabel = customDegree?.trim() || (eduLevel === 'other' ? 'Your Degree' : 'B.Tech');
+    milestones = [
+      {
+        id: `m-ug-1-${Date.now()}`,
+        horizon: 'short',
+        horizonLabel: 'Short-Term (Weeks 1–6)',
+        title: `Close Core Skill Gaps in ${s1} & ${s2}`,
+        description: `Build real fluency in ${s1} and ${s2} tailored for ${degreeLabel} students targeting ${topMatch.title}.`,
+        skills: [s1, s2],
+        estimatedHours: 22,
+        completed: false
+      },
+      {
+        id: `m-ug-2-${Date.now()}`,
+        horizon: 'mid',
+        horizonLabel: 'Mid-Term (Months 2–4)',
+        title: `Ship Flagship Deployed ${topMatch.title} Project`,
+        description: `Build an end-to-end portfolio project solving a real problem with ${s1}, ${s2}, and ${s3}.`,
+        skills: [s2, s3],
+        estimatedHours: 32,
+        completed: false
+      },
+      {
+        id: `m-ug-3-${Date.now()}`,
+        horizon: 'long',
+        horizonLabel: 'Long-Term (Months 5–9)',
+        title: `Open-Source PRs, Mock Interviews & Internship Applications`,
+        description: `Land 2+ open-source PRs or case studies and convert ${topMatch.title} interviews.`,
+        skills: ['Git & Open Source', 'Interview Readiness'],
+        estimatedHours: 30,
+        completed: false
+      }
+    ];
+    skills = [
+      { id: 'sk-ug-1', name: s1, category: 'Core Stack', current: 48, target: 85, priority: 'critical', status: 'gap' },
+      { id: 'sk-ug-2', name: s2, category: 'Data & Logic', current: 36, target: 82, priority: 'critical', status: 'gap' },
+      { id: 'sk-ug-3', name: s3, category: 'Specialization', current: 28, target: 80, priority: 'high', status: 'gap' },
+      { id: 'sk-ug-4', name: 'DSA / Case Problem Solving', category: 'Assessment', current: 50, target: 80, priority: 'high', status: 'growing' },
+      { id: 'sk-ug-5', name: 'Git, Testing & Portfolio Proof', category: 'Engineering', current: 55, target: 82, priority: 'medium', status: 'growing' }
+    ];
+    project = {
+      id: `proj-ug-${Date.now()}`,
+      title: `PulseForge — ${topMatch.title} Capstone Build`,
+      tagline: `A production-style build for ${degreeLabel} uniting ${s1}, ${s2}, and ${s3}.`,
+      difficulty: 'Goldilocks Match (94% Fit)',
+      status: 'active',
+      skillsGained: [s1, s2, s3],
+      whyThisProject: `Tailored directly to your query answers and ${degreeLabel} background—proves real execution over tutorial clones.`,
+      architectureSummary: `Frontend / Client UI -> Validated API & Persistence (${s2}) -> Intelligent ${s3} workflow.`,
+      resumeBullet: `Built PulseForge, an end-to-end ${topMatch.title} platform combining ${s1}, ${s2}, and ${s3} with automated validation and live deployment.`,
+      tasks: [
+        { id: `pt-1-${Date.now()}`, title: `Design data schema & core ${s2} layer`, done: false },
+        { id: `pt-2-${Date.now()}`, title: `Implement ${s1} + ${s3} core engine with edge-case tests`, done: false },
+        { id: `pt-3-${Date.now()}`, title: `Build clean interactive UI & write architecture README`, done: false },
+        { id: `pt-4-${Date.now()}`, title: `Deploy live demo & record 30s walkthrough`, done: false }
+      ]
+    };
+    weeklyPlan = {
+      weekLabel: `Personalized ${degreeLabel} Week (12 hrs budget)`,
+      focusTheme: `Close ${s2} Gap + Ship PulseForge Core`,
+      days: [
+        { id: `d-1-${Date.now()}`, day: 'Mon', block: 'Learn (Block 3)', task: `Focused drills on ${s2} & core patterns`, skill: s2, minutes: 90, done: false },
+        { id: `d-2-${Date.now()}`, day: 'Tue', block: 'Build (Block 4)', task: `PulseForge: Design data schema & core ${s2} layer`, skill: s2, minutes: 120, done: false },
+        { id: `d-3-${Date.now()}`, day: 'Wed', block: 'Learn (Block 3)', task: `Solve 1 practical challenge in ${s1} + 2 problem-solving drills`, skill: s1, minutes: 90, done: false },
+        { id: `d-4-${Date.now()}`, day: 'Thu', block: 'Build (Block 4)', task: `Implement ${s3} workflow in PulseForge`, skill: s3, minutes: 120, done: false },
+        { id: `d-5-${Date.now()}`, day: 'Fri', block: 'Roadmap (Block 2)', task: `Review milestone 1 progress & update study notes`, skill: s1, minutes: 75, done: false },
+        { id: `d-6-${Date.now()}`, day: 'Sat', block: 'Build (Block 4)', task: `Explore 1 open-source repo or polish GitHub portfolio`, skill: 'Git, Testing & Portfolio Proof', minutes: 120, done: false },
+        { id: `d-7-${Date.now()}`, day: 'Sun', block: 'Agent Review (Block 8)', task: `Weekly retro with PathForge Robot & adjust next week`, skill: 'Career Reflection', minutes: 45, done: false }
+      ]
+    };
+  }
+
+  const customTrack = {
+    id: `custom-${eduLevel}`,
+    title: `${topMatch.title} (${eduLevel === 'class10' ? 'Class 10 Path' : eduLevel === 'class12' ? 'Intermediate Path' : customDegree || 'Tailored Track'})`,
+    fitScore: topMatch.matchScore || 94,
+    summary: topMatch.whyFit,
+    certifications: [
+      { id: `cert-t1-${Date.now()}`, name: `${s1} & ${s2} Verified Track`, provider: 'PathForge Curated', status: 'in_progress' },
+      { id: `cert-t2-${Date.now()}`, name: `${topMatch.title} Capstone Credential`, provider: 'Portfolio Proof', status: 'recommended' }
+    ],
+    milestones
+  };
+
+  return {
+    mode: discovery.mode,
+    discovery,
+    customTrack,
+    skills,
+    project,
+    weeklyPlan
+  };
+}

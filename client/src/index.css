@@ -95,6 +95,56 @@
   animation: cloudDriftReverse 13s ease-in-out infinite;
 }
 
+@keyframes drawPath {
+  0% {
+    stroke-dashoffset: 620;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes forgeWalk {
+  0% {
+    transform: translateX(-110px) translateY(0px) rotate(-2deg);
+  }
+  25% {
+    transform: translateX(-40px) translateY(-8px) rotate(2deg);
+  }
+  50% {
+    transform: translateX(30px) translateY(0px) rotate(-2deg);
+  }
+  75% {
+    transform: translateX(95px) translateY(-8px) rotate(2deg);
+  }
+  100% {
+    transform: translateX(150px) translateY(0px) rotate(0deg);
+  }
+}
+
+@keyframes robotHover {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+.animate-draw-path {
+  stroke-dasharray: 620;
+  stroke-dashoffset: 620;
+  animation: drawPath 2.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-forge-walk {
+  animation: forgeWalk 2.5s ease-in-out infinite alternate;
+}
+
+.animate-robot-hover {
+  animation: robotHover 3.2s ease-in-out infinite;
+}
+
 /* Custom subtle scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
