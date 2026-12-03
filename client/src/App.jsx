@@ -9,9 +9,11 @@ import {
   Loader2,
   AlertCircle,
   Sparkles,
-  Play
+  Play,
+  LogOut
 } from 'lucide-react';
 import { api, getSavedGeminiKey } from './api';
+import LoginInterface from './components/LoginInterface';
 import OnboardingExperience from './components/OnboardingExperience';
 import DiscoverView from './components/DiscoverView';
 import OverviewHub from './components/OverviewHub';
@@ -21,7 +23,8 @@ import ProjectsView from './components/ProjectsView';
 import AgentSidebar from './components/AgentSidebar';
 import ProfileModal from './components/ProfileModal';
 
-const ONBOARDED_KEY = 'compass_os_onboarded';
+const ONBOARDED_KEY = 'pathforge_onboarded';
+const AUTH_KEY = 'pathforge_google_user';
 
 const TABS = [
   { id: 'discover', label: 'Choose Career', badge: 'Block 1', icon: Sparkles },
@@ -34,9 +37,18 @@ const TABS = [
 export default function App() {
   const [state, setState] = useState(null);
   const [activeTab, setActiveTab] = useState('overview');
+  const [authUser, setAuthUser] = useState(() => {
+    try {
+      const saved = localStorage.getItem(AUTH_KEY);
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
   const [showOnboarding, setShowOnboarding] = useState(
     () => localStorage.getItem(ONBOARDED_KEY) !== '1'
   );
+  const [onboardingPhase, setOnboardingPhase] = useState('wizard');
   const [aiMode, setAiMode] = useState('demo');
   const [busyAction, setBusyAction] = useState(null);
   const [error, setError] = useState(null);
@@ -328,6 +340,27 @@ export default function App() {
     setActiveTab('overview');
   };
 
+  const handleGoogleLoginSuccess = async (user) => {
+    localStorage.setItem(AUTH_KEY, JSON.stringify(user));
+    setAuthUser(user);
+    setOnboardingPhase('wizard');
+    if (state) {
+      await persistState((prev) => ({
+        ...prev,
+        profile: {
+          ...prev.profile,
+          name: user.name || prev.profile.name,
+          email: user.email || prev.profile.email
+        }
+      }));
+    }
+  };
+
+  const handleSignOut = () => {
+    localStorage.removeItem(AUTH_KEY);
+    setAuthUser(null);
+  };
+
   if (!state && !error) {
     return (
       <div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-300 gap-2.5">
@@ -351,11 +384,16 @@ export default function App() {
 
   const pendingCount = state.pendingDecisions.filter((d) => d.status === 'pending').length;
 
+  if (!authUser) {
+    return <LoginInterface onLoginSuccess={handleGoogleLoginSuccess} />;
+  }
+
   if (showOnboarding) {
     return (
       <OnboardingExperience
         state={state}
         busyAction={busyAction}
+        initialPhase={onboardingPhase}
         onCompleteOnboarding={handleCompleteOnboarding}
         onSkipToDashboard={handleEnterDashboard}
       />
@@ -396,7 +434,10 @@ export default function App() {
           </button>
 
           <button
-            onClick={() => setShowOnboarding(true)}
+            onClick={() => {
+              setOnboardingPhase('intro');
+              setShowOnboarding(true);
+            }}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-500/40 text-xs text-indigo-200 transition cursor-pointer"
             title="Replay Intro Animation & Faceless Student ID Card"
           >
@@ -410,6 +451,17 @@ export default function App() {
           >
             <Settings className="w-3.5 h-3.5 text-slate-400" />
             <span className="hidden sm:inline">{state.profile.name.split(' ')[0]} • Settings</span>
+          </button>
+
+          <button
+            onClick={handleSignOut}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-rose-950/60 border border-slate-700/80 hover:border-rose-500/40 text-xs text-slate-300 hover:text-rose-200 transition cursor-pointer"
+            title={`Signed in as ${authUser.email} — Sign Out`}
+          >
+            <span className="w-5 h-5 rounded-full bg-indigo-600 text-[10px] font-bold text-white flex items-center justify-center">
+              {authUser.initials || 'G'}
+            </span>
+            <LogOut className="w-3.5 h-3.5" />
           </button>
         </div>
       </header>

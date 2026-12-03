@@ -60,10 +60,11 @@ const IDENTITY_CARDS = [
 export default function OnboardingExperience({
   state,
   busyAction,
+  initialPhase = 'wizard',
   onCompleteOnboarding,
   onSkipToDashboard
 }) {
-  const [phase, setPhase] = useState('intro'); // 'intro' | 'wizard' | 'reveal'
+  const [phase, setPhase] = useState(initialPhase); // 'intro' | 'wizard' | 'reveal'
   const [beatIndex, setBeatIndex] = useState(0);
   const [eduLevel, setEduLevel] = useState('btech');
   const [studentName, setStudentName] = useState(state.profile.name || '');

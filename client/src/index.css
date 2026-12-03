@@ -69,6 +69,32 @@
   animation: pulseRing 2.4s cubic-bezier(0.24, 0, 0.38, 1) infinite;
 }
 
+@keyframes cloudDrift {
+  0%, 100% {
+    transform: translateX(0px) translateY(0px);
+  }
+  50% {
+    transform: translateX(26px) translateY(-8px);
+  }
+}
+
+@keyframes cloudDriftReverse {
+  0%, 100% {
+    transform: translateX(0px) translateY(0px);
+  }
+  50% {
+    transform: translateX(-24px) translateY(7px);
+  }
+}
+
+.animate-cloud-drift {
+  animation: cloudDrift 11s ease-in-out infinite;
+}
+
+.animate-cloud-drift-reverse {
+  animation: cloudDriftReverse 13s ease-in-out infinite;
+}
+
 /* Custom subtle scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
