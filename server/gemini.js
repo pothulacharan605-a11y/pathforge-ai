@@ -47,33 +47,56 @@ function summarizeStudentContext(state) {
   const topGaps = [...state.skills]
     .map((s) => ({ name: s.name, gap: s.target - s.current, current: s.current, target: s.target, priority: s.priority }))
     .sort((a, b) => b.gap - a.gap)
-    .slice(0, 3);
+    .slice(0, 4);
   const activeProjects = state.projects.filter((p) => p.status === 'active').map((p) => ({
     title: p.title,
     remainingTasks: p.tasks.filter((t) => !t.done).map((t) => t.title)
   }));
   const completedMilestones = activeTrack ? activeTrack.milestones.filter((m) => m.completed).length : 0;
   const totalMilestones = activeTrack ? activeTrack.milestones.length : 0;
+  const topOpportunities = (state.opportunities || []).slice(0, 3).map((o) => ({
+    title: o.title,
+    type: o.type,
+    company: o.company,
+    matchScore: o.matchScore,
+    deadline: o.deadline,
+    status: o.applicationStatus
+  }));
+  const enrolledCourses = (state.resources || []).filter((r) => r.enrolled).map((r) => ({
+    title: r.title,
+    progressPct: r.progressPct || 0
+  }));
 
   return {
     profile: state.profile,
-    activeTrack: activeTrack ? { id: activeTrack.id, title: activeTrack.title, completedMilestones, totalMilestones } : null,
+    eduLevel: state.discover?.eduLevel || 'btech',
+    topRecommendation: state.discover?.recommendations?.[0] || null,
+    activeTrack: activeTrack ? { id: activeTrack.id, title: activeTrack.title, completedMilestones, totalMilestones, nextMilestone: activeTrack.milestones.find((m) => !m.completed)?.title } : null,
     topGaps,
     activeProjects,
+    enrolledCourses,
+    topOpportunities,
+    resumeAtsScore: state.resume?.atsScore || null,
     weeklyDone: state.weeklyPlan.days.filter((d) => d.done).length,
     weeklyTotal: state.weeklyPlan.days.length,
+    nextWeeklyTask: state.weeklyPlan.days.find((d) => !d.done) || null,
     pendingDecisionsCount: state.pendingDecisions.filter((d) => d.status === 'pending').length
   };
 }
 
 export async function generateAgentChatReply({ apiKey, state, userMessage }) {
   const ctx = summarizeStudentContext(state);
-  const systemInstruction = `You are Compass, a personal AI career companion for a college undergrad (not a generic chatbot).
-You understand the student's evolving goals, roadmap (Block 2), skill gaps & learning plan (Block 3), and portfolio projects (Block 4), and keep the student in control of major decisions via structured proposals.
+  const recentHistory = (state.agentMessages || [])
+    .slice(-6)
+    .map((m) => `${m.role === 'user' ? 'Student' : 'PathForge AI'}: ${m.content}`)
+    .join('\n');
+
+  const systemInstruction = `You are PathForge AI, an expert personal AI career companion guiding students across Class 10, Intermediate (12th), B.Tech, and other college degrees.
+Answer EVERY question the student asks directly, accurately, and thoroughly using their live Career OS context (stage, age, target role, roadmap milestones, skill gaps, courses, projects, internships/hackathons, resume, and weekly plan) plus real-world career & educational knowledge.
 Always respond in JSON matching this exact schema:
 {
-  "reply": "Concise, concrete, encouraging guidance referencing their actual skills, roadmap, or projects (max 120 words).",
-  "suggestedNextAction": "One crisp action they can take today (max 20 words).",
+  "reply": "Direct, clear, accurate answer specifically addressing the student's question (up to 180 words). Use bullet points or bold key terms when helpful.",
+  "suggestedNextAction": "One crisp concrete action they can take next inside PathForge AI (max 22 words).",
   "proposal": null | {
     "title": "Short question asking student approval for a plan change",
     "reason": "Why this matters based on their current progress/constraints",
@@ -82,40 +105,48 @@ Always respond in JSON matching this exact schema:
     "payload": {}
   }
 }
-Only include a non-null "proposal" when the user asks to change track, adjust weekly hours, reprioritize goals, or add/shift major work—so the student stays in control before changes take effect.`;
+Only include a non-null "proposal" when the user asks to change career track, adjust weekly hours, or shift major priorities—so the student stays in control before changes take effect.`;
 
   const prompt = `Student live state:
 ${JSON.stringify(ctx, null, 2)}
 
-Student message: "${userMessage}"`;
+Recent conversation:
+${recentHistory}
+
+Student's question: "${userMessage}"`;
 
   if (apiKey) {
     try {
       const parsed = await callGemini({ apiKey, systemInstruction, prompt, jsonMode: true });
       return { mode: 'gemini', ...parsed };
     } catch (err) {
-      console.warn('Falling back to Demo AI for chat:', err.message);
+      console.warn('Falling back to structured career engine for chat:', err.message);
     }
   }
 
-  // Context-aware deterministic fallback
+  // Comprehensive topic-aware career intelligence engine
   const lower = userMessage.toLowerCase();
-  const topGap = ctx.topGaps[0]?.name || 'PostgreSQL & SQL';
+  const topGap = ctx.topGaps[0]?.name || 'Core Foundations';
+  const secondGap = ctx.topGaps[1]?.name || 'Applied Problem Solving';
   const activeProj = ctx.activeProjects[0]?.title || 'your active project';
+  const nextProjTask = ctx.activeProjects[0]?.remainingTasks?.[0] || 'build the next core feature';
+  const topOpp = ctx.topOpportunities[0];
+  const stage = ctx.eduLevel;
 
+  // 1. Workload / exam buffer proposal
   if (lower.includes('hour') || lower.includes('exam') || lower.includes('busy') || lower.includes('burnout') || lower.includes('less time')) {
-    const newHours = Math.max(6, Math.min(20, (state.profile.weeklyHours || 14) - 4));
+    const newHours = Math.max(5, Math.min(20, (state.profile.weeklyHours || 12) - 4));
     return {
-      mode: 'demo',
-      reply: `Got it—protecting your semester GPA matters. Instead of dropping momentum completely, I can compress your weekly budget from ${state.profile.weeklyHours} hrs to ${newHours} hrs and focus strictly on ${topGap} + one milestone inside ${activeProj}. Approve the proposal below if you want me to apply this change.`,
-      suggestedNextAction: `Review and approve the ${newHours} hrs/week pace adjustment in Decision Gates.`,
+      mode: 'engine',
+      reply: `Protecting your exam grades comes first. I can adjust your weekly plan from **${state.profile.weeklyHours} hrs** to **${newHours} hrs/week**, keeping focus strictly on **${topGap}** and one small task inside **${activeProj}**. Approve the Decision Gate below if you want me to apply this schedule change.`,
+      suggestedNextAction: `Approve the ${newHours} hrs/week schedule adjustment in Decision Gates.`,
       proposal: {
         title: `Adjust weekly commitment from ${state.profile.weeklyHours} hrs to ${newHours} hrs?`,
-        reason: 'Matches your current schedule constraints while preserving weekly streak consistency.',
+        reason: 'Matches your exam/schedule constraints while keeping your weekly streak alive.',
         impactSummary: [
           `Sets weekly study & build budget to ${newHours} hrs`,
-          `Keeps ${topGap} as your single priority gap`,
-          'Trims secondary weekend tasks until exams finish'
+          `Keeps ${topGap} as your single priority skill`,
+          'Lightens weekend build blocks during exams'
         ],
         actionType: 'adjust_hours',
         payload: { weeklyHours: newHours }
@@ -123,22 +154,23 @@ Student message: "${userMessage}"`;
     };
   }
 
-  if (lower.includes('backend') || lower.includes('cloud') || lower.includes('ml') || lower.includes('switch') || lower.includes('track') || lower.includes('pivot')) {
+  // 2. Track switch proposal
+  if ((lower.includes('switch') || lower.includes('pivot') || lower.includes('change track')) && (lower.includes('backend') || lower.includes('cloud') || lower.includes('ml') || lower.includes('data') || lower.includes('track'))) {
     const targetTrack = lower.includes('ml') || lower.includes('data')
       ? state.roadmap.tracks.find((t) => t.id === 'applied-ml')
       : state.roadmap.tracks.find((t) => t.id === 'backend-cloud');
     if (targetTrack && targetTrack.id !== state.roadmap.activeTrackId) {
       return {
-        mode: 'demo',
-        reply: `Switching toward **${targetTrack.title}** makes sense—you already have transferable foundation in TypeScript/Node and Problem Solving. Because changing tracks reshapes your milestones and target role, I've created a **Decision Proposal** so you can inspect the impact before switching.`,
-        suggestedNextAction: `Inspect the "${targetTrack.title}" switch proposal and approve or keep current track.`,
+        mode: 'engine',
+        reply: `Switching toward **${targetTrack.title}** (${targetTrack.fitScore}% fit) is a smooth transition—your existing fundamentals carry over. I've created a **Decision Gate** so you can inspect the impact before updating your active roadmap.`,
+        suggestedNextAction: `Review and approve switching to "${targetTrack.title}".`,
         proposal: {
           title: `Switch active career roadmap to "${targetTrack.title}"?`,
-          reason: `Based on your message, you're exploring ${targetTrack.title}. Your completed fundamentals still carry over.`,
+          reason: `Tailored to your request to pivot toward ${targetTrack.title}.`,
           impactSummary: [
-            `Updates target roadmap to ${targetTrack.title} (${targetTrack.fitScore}% fit)`,
-            'Re-aligns short/mid/long-term milestones',
-            'Updates target role on your PathForge AI profile'
+            `Updates active roadmap to ${targetTrack.title}`,
+            'Re-aligns short, mid, and long-term milestones',
+            `Updates target role to ${targetTrack.title} Intern`
           ],
           actionType: 'switch_track',
           payload: { trackId: targetTrack.id }
@@ -147,10 +179,56 @@ Student message: "${userMessage}"`;
     }
   }
 
+  // 3. Class 10 / After 10th Stream Questions
+  if (lower.includes('10th') || lower.includes('class 10') || lower.includes('stream') || lower.includes('pcm') || lower.includes('pcb') || lower.includes('commerce') || lower.includes('arts')) {
+    return {
+      mode: 'engine',
+      reply: `After **Class 10**, pick your stream based on the doors you want open in Class 12:\n• **Science (PCM + CS)**: Best for Software, AI/ML, Engineering, Data Science & Quant roles.\n• **Science (PCB + Biotech/Math)**: Best for Medicine, Biotech & Computational Healthcare.\n• **Commerce + Applied Math**: Opens FinTech, Economics, CA/CFA & Business Analytics.\n• **Arts / Humanities + Design**: Great for UI/UX Design, Psychology, Law & Tech Policy.\nWith your target (**${state.profile.targetRole}**), keeping **Mathematics** unlocked is the highest-leverage move.`,
+      suggestedNextAction: 'Open Block 1 (Choose Career) -> After Class 10 explorer to compare subjects.'
+    };
+  }
+
+  // 4. Intermediate / 12th / Degree Selection Questions
+  if (lower.includes('12th') || lower.includes('intermediate') || lower.includes('mpc') || lower.includes('bipc') || lower.includes('degree') || lower.includes('btech') || lower.includes('bca') || lower.includes('bsc') || lower.includes('bdes') || lower.includes('bba')) {
+    return {
+      mode: 'engine',
+      reply: `Choosing a **college degree** depends on how you prefer to build:\n• **B.Tech / B.E. (CSE, AI & ML, IT)**: Highest internship volume if paired with real GitHub projects.\n• **B.S. / B.Sc / BCA**: Strong path into AI/Data/Software when backed by **${topGap}** and deployed builds.\n• **B.Des / BBA Analytics**: Ideal for Product Design (UX) or FinTech/Product Analyst careers.\nRemember: recruiters hire for **skills + deployed proof**, not just degree titles.`,
+      suggestedNextAction: `Check Block 2 (Career Roadmap) for your ${state.profile.year} milestones.`
+    };
+  }
+
+  // 5. Internships, Hackathons, Scholarships & Getting Selected
+  if (lower.includes('intern') || lower.includes('hackathon') || lower.includes('job') || lower.includes('apply') || lower.includes('scholarship') || lower.includes('fellowship') || lower.includes('placement') || lower.includes('selected')) {
+    return {
+      mode: 'engine',
+      reply: `To get shortlisted for **${state.profile.targetRole}** opportunities, focus on 3 signals: (1) closing **${topGap}** (${ctx.topGaps[0]?.current || 40}% -> ${ctx.topGaps[0]?.target || 80}%), (2) shipping **${activeProj}** with a live link, and (3) applying early before deadlines. Right now your top matched listing is **${topOpp?.title || 'Full-Stack & AI Intern'}** at **${topOpp?.company || 'Kinetix Labs'}** (${topOpp?.matchScore || 88}% skill match, deadline ${topOpp?.deadline || 'upcoming'}).`,
+      suggestedNextAction: 'Open Internships & Events (Blocks 5/7) and click One-Click Apply on your top match.'
+    };
+  }
+
+  // 6. Resume, ATS & Interview Preparation
+  if (lower.includes('resume') || lower.includes('cv') || lower.includes('ats') || lower.includes('interview') || lower.includes('mock') || lower.includes('portfolio') || lower.includes('github') || lower.includes('open source')) {
+    return {
+      mode: 'engine',
+      reply: `Your current Resume ATS Readiness is **${ctx.resumeAtsScore || 78}/100**. To push past 88+: (1) put **${activeProj}** at the top with a quantified impact bullet, (2) list verified skills (**${ctx.topGaps.map((g) => g.name).slice(0, 3).join(', ')}**), and (3) practice STAR-method answers explaining trade-offs and edge cases in your architecture.`,
+      suggestedNextAction: 'Open Resume & Interviews (Block 6) to tailor your CV and test a Mock Interview answer.'
+    };
+  }
+
+  // 7. Learning, Courses, Skills, Coding & Projects
+  if (lower.includes('learn') || lower.includes('course') || lower.includes('skill') || lower.includes('project') || lower.includes('build') || lower.includes('code') || lower.includes('dsa') || lower.includes('sql') || lower.includes('python') || lower.includes('react') || lower.includes('ai')) {
+    return {
+      mode: 'engine',
+      reply: `For your **${state.profile.year}** goal (**${state.profile.targetRole}**), prioritize closing **${topGap}** and **${secondGap}** first rather than starting random new tutorials. Pair one course lesson or practical coding challenge with the next sprint task inside **${activeProj}**: *"${nextProjTask}"*.`,
+      suggestedNextAction: `Go to Courses & Skills (Block 3) or Build & GitHub (Block 4) to check off "${nextProjTask}".`
+    };
+  }
+
+  // 8. Default / Today / Roadmap / General Question
   return {
-    mode: 'demo',
-    reply: `Looking at your live progress (${ctx.weeklyDone}/${ctx.weeklyTotal} weekly blocks done, ${ctx.activeTrack?.completedMilestones || 0}/${ctx.activeTrack?.totalMilestones || 0} roadmap milestones complete), your biggest unlock right now is **${topGap}** (gap of ${ctx.topGaps[0]?.gap || 30} pts). Pairing one 40-min SQL drill with the next uncompleted task in **${activeProj}** gives you both skill depth and portfolio proof.`,
-    suggestedNextAction: `Complete "${ctx.activeProjects[0]?.remainingTasks?.[0] || 'your next project task'}" for 45 mins today.`,
+    mode: 'engine',
+    reply: `For **${state.profile.name}** (**${state.profile.year}**, targeting **${state.profile.targetRole}**): you've completed **${ctx.weeklyDone}/${ctx.weeklyTotal}** weekly blocks and **${ctx.activeTrack?.completedMilestones || 0}/${ctx.activeTrack?.totalMilestones || 0}** roadmap milestones. Your highest-impact move right now is **${ctx.nextWeeklyTask?.task || nextProjTask}** to close your **${topGap}** gap.`,
+    suggestedNextAction: `Start today's focus: "${ctx.nextWeeklyTask?.task || nextProjTask}".`,
     proposal: null
   };
 }
